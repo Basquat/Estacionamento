@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Vazio na web. O workflow do APK preenche com https://.../api -->
   <meta name="api-base" content="" />
-  <title>Estaciona+ • Controle de Placas</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231d4ed8' rx='6'/%3E%3Ctext x='16' y='22' font-size='20' text-anchor='middle' fill='white' font-family='sans-serif'%3EP%3C/text%3E%3C/svg%3E" />
+  <title>STATIO • Gestão de Estacionamentos</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <meta name="theme-color" content="#17191D" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -18,8 +20,12 @@
       theme: {
         extend: {
           fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui'] },
+          colors: {
+            blue: { 50:'#FFFBEB',100:'#FEF3C7',200:'#FDE68A',300:'#FCD34D',400:'#FBBF24',500:'#F59E0B',600:'#F59E0B',700:'#D97706',800:'#B45309',900:'#78350F',950:'#451A03' },
+            zinc: { 50:'#fafaf9',100:'#F7F6F3',200:'#e7e5e0',300:'#d3d1cb',400:'#a3a19b',500:'#75736e',600:'#55534f',700:'#3a3b3f',800:'#26282d',900:'#17191D',950:'#0f1114' }
+          },
           boxShadow: {
-            'glow': '0 0 0 4px rgb(59 130 246 / 20%)',
+            'glow': '0 0 0 4px rgb(245 158 11 / 25%)',
           },
           keyframes: {
             fadeIn: { '0%': { opacity: 0, transform:'translateY(8px)' }, '100%': { opacity: 1, transform:'translateY(0)'} },
@@ -1051,10 +1057,8 @@
             <header className="sticky top-0 z-40 backdrop-blur supports-[backdrop-filter]:bg-white/70 dark:supports-[backdrop-filter]:bg-zinc-900/60 border-b border-zinc-200/60 dark:border-zinc-800">
               <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
                 <button onClick={()=>irPara('inicio')} className="flex items-center gap-2 font-extrabold tracking-tight text-lg sm:text-xl hover:opacity-80 transition shrink-0">
-                  <span className="inline-flex w-8 h-8 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-glow animate-pop">
-                    <Icon name="parking-square" className="w-5 h-5" />
-                  </span>
-                  Estaciona+
+                  <img src="logo.png" alt="STATIO" className="w-8 h-8 rounded-lg shadow-glow animate-pop" />
+                  STATIO
                 </button>
 
                 <nav className="ml-auto hidden md:flex items-center gap-1 text-sm">
@@ -1122,7 +1126,7 @@
                     <button onClick={()=>{
                       const blob = new Blob([JSON.stringify(items, null, 2)], {type:'application/json'});
                       const url = URL.createObjectURL(blob);
-                      const a = Object.assign(document.createElement('a'), { href:url, download:'backup_estaciona_plus.json' });
+                      const a = Object.assign(document.createElement('a'), { href:url, download:'backup_statio.json' });
                       a.click(); URL.revokeObjectURL(url);
                     }}
                             className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white hover:brightness-110">Exportar</button>

@@ -19,7 +19,7 @@ import java.net.http.HttpResponse;
 public class ApkController {
 
     private static final URI APK_URL = URI.create(
-            "https://github.com/Basquat/Estacionamento/releases/download/apk-latest/Estaciona.apk");
+            "https://github.com/Basquat/Estacionamento/releases/download/apk-latest/Statio.apk");
 
     // Criado só no primeiro download: uma falha aqui nunca pode impedir o app de subir.
     private volatile HttpClient http;
@@ -41,7 +41,7 @@ public class ApkController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, "application/vnd.android.package-archive")
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename("Estaciona.apk").build().toString())
+                        ContentDisposition.attachment().filename("Statio.apk").build().toString())
                 .contentLength(r.body().length)
                 .body(r.body());
     }

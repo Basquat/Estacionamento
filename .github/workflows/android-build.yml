@@ -48,7 +48,7 @@ jobs:
           cp ./index.html.apk ../src/main/resources/static/index.html
 
       - name: Ícone do app
-        run: npx capacitor-assets generate --android --iconBackgroundColor '#1d4ed8' --iconBackgroundColorDark '#1d4ed8'
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#17191D' --iconBackgroundColorDark '#17191D'
 
       - name: Permissão de câmera no AndroidManifest
         run: |
@@ -81,16 +81,16 @@ jobs:
           ./gradlew assembleDebug
 
       - name: Renomear APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Estaciona.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Statio.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Estaciona-apk
-          path: mobile/Estaciona.apk
+          name: Statio-apk
+          path: mobile/Statio.apk
 
       - name: Publicar link de download (Release)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete apk-latest --yes --cleanup-tag || true
-          gh release create apk-latest Estaciona.apk --title "APK mais recente" --notes "Baixe o Estaciona.apk e instale no celular." --target "${{ github.sha }}"
+          gh release create apk-latest Statio.apk --title "APK mais recente" --notes "Baixe o Statio.apk e instale no celular." --target "${{ github.sha }}"

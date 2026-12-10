@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=200&text=Estaciona%2B&fontColor=F59E0B&fontAlign=50&fontAlignY=38&fontSize=52&desc=Gest%C3%A3o%20de%20estacionamento%20%E2%80%94%20Web%20%2B%20Android&descAlign=50&descAlignY=60&descSize=16&descColor=94A3B8&color=0:0d0f14,100:1a1f2e" />
+  <img src="https://capsule-render.vercel.app/api?type=waving&height=200&text=STATIO&fontColor=F59E0B&fontAlign=50&fontAlignY=38&fontSize=52&desc=Gest%C3%A3o%20de%20estacionamento%20%E2%80%94%20Web%20%2B%20Android&descAlign=50&descAlignY=60&descSize=16&descColor=94A3B8&color=0:0d0f14,100:1a1f2e" />
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Android%20(Capacitor)-1a1f2e?style=for-the-badge&logo=android&logoColor=6EE7B7" />
   <img src="https://img.shields.io/badge/Docker-1a1f2e?style=for-the-badge&logo=docker&logoColor=2496ED" />
   <img src="https://img.shields.io/badge/Arquitetura-Hexagonal-1a1f2e?style=for-the-badge&logoColor=6EE7B7" />
-  <img src="https://img.shields.io/badge/Testes-61-1a1f2e?style=for-the-badge&logoColor=6EE7B7" />
+  <img src="https://img.shields.io/badge/Testes-62-1a1f2e?style=for-the-badge&logoColor=6EE7B7" />
 </p>
 
 ---
@@ -19,16 +19,48 @@
 
 Sistema para controlar **entrada, cobrança e saída de veículos** em um estacionamento, usado direto do celular (app Android) ou do navegador. O backend em **Spring Boot** expõe uma API REST e **serve o próprio frontend** (React, sem etapa de build): um único artefato e um único deploy.
 
-<!--
-FOTOS: adicione os prints em .github/screenshots/ e descomente este bloco.
-Dica: `python scripts/demo_server.py` abre a tela com dados fictícios em http://localhost:8099
-
 <p align="center">
-  <img src=".github/screenshots/inicio.png" width="260" />
-  <img src=".github/screenshots/pagamento.png" width="260" />
-  <img src=".github/screenshots/relatorios.png" width="260" />
+  <img src=".github/screenshots/inicio.png" width="220" />
+  <img src=".github/screenshots/placas.png" width="220" />
+  <img src=".github/screenshots/pagamento.png" width="220" />
+  <img src=".github/screenshots/camera.png" width="220" />
 </p>
--->
+<p align="center">
+  <img src=".github/screenshots/relatorios.png" width="220" />
+  <img src=".github/screenshots/blacklist.png" width="220" />
+  <img src=".github/screenshots/config.png" width="220" />
+  <img src=".github/screenshots/escuro.png" width="220" />
+</p>
+<p align="center">
+  <img src=".github/screenshots/desktop.png" width="720" /><br/>
+  <img src=".github/screenshots/desktop-relatorios.png" width="720" />
+</p>
+<p align="center"><sub>Telas com dados fictícios. Celular (Android/web), tema claro e escuro, e versão desktop.</sub></p>
+
+---
+
+## Resultados na operação
+
+Sistema em uso real por uma equipe de estacionamento, no lugar do controle manual.
+
+| Indicador | Resultado | Por quê |
+|-----------|-----------|---------|
+| **Produtividade** | **+80%** | Cadastro em segundos, pagamento confirmado numa tela só e totais calculados sozinhos. Ninguém mais soma caixa na mão. |
+| **Confiabilidade dos dados** | **+90%** | Placa única (sem duplicidade), valores e troco registrados por método, histórico de pagamentos e foto do veículo. |
+| **Acesso simultâneo** | **Toda a equipe** | Todos operam e consultam valores ao mesmo tempo; cada alteração aparece na hora nos outros aparelhos. |
+
+> Percentuais relatados pelo cliente na operação, com base na comparação entre o antes e o depois da adoção do sistema.
+
+### Por que os dados são confiáveis
+
+- **Fonte única de verdade:** um banco PostgreSQL (Supabase) compartilhado, sem planilhas paralelas.
+- **Sincronização em tempo real:** SSE com reconexão automática e recarga ao voltar do segundo plano. Quem perdeu a conexão recupera o estado sozinho.
+- **Regras no servidor:** placa única sem diferenciar maiúsculas, valores validados, erros padronizados (`400`/`404`/`409`).
+- **Caixa auditável:** pagamento dividido, troco abatido do método em que saiu, valor previsto e valor final guardados lado a lado.
+- **Rastreabilidade:** foto do veículo, horário de entrada e de saída, e blacklist com motivo.
+- **Segurança testada:** 38 testes de ataque (SQL injection, XSS, IDOR, concorrência, adulteração de HTTP).
+
+---
 
 ### O que ele faz
 
@@ -37,9 +69,10 @@ Dica: `python scripts/demo_server.py` abre a tela com dados fictícios em http:/
 - **Pagamento dividido**: um veículo pode ser quitado em várias formas ao mesmo tempo (ex.: R$ 20 em dinheiro + R$ 5 no Pix).
 - **Valor final flexível**: o valor recebido pode diferir do previsto na chegada, com aviso e registro dos dois.
 - **Troco separado por método**: pagou em dinheiro e o troco saiu no Pix? Cada valor é abatido do caixa certo, e o Resumo mostra o "troco abatido" no cartão do método correspondente.
-- **Foto do veículo**: tire a foto na própria gaveta (câmera ao vivo, com **flash**); ela vira o ícone do veículo na lista e abre em tela cheia ao tocar.
+- **Foto do veículo**: tire a foto na própria gaveta (câmera ao vivo em tela cheia, com moldura-guia e **flash**); ela vira o ícone do veículo na lista e abre em tela cheia ao tocar.
+- **Controle de saída**: botão **Saiu** move o veículo para a aba **Saíram**, que desafoga a lista do pátio; o valor continua nos totais e dá para voltar ao pátio.
 - **Blacklist** de placas que saíram sem pagar, com motivo e foto opcional.
-- **Tempo real**: qualquer alteração aparece na hora em todos os aparelhos conectados (Server-Sent Events, sem polling).
+- **Tempo real**: qualquer alteração aparece na hora em todos os aparelhos conectados (Server-Sent Events, sem polling), de forma imperceptível, sem botão de atualizar nem avisos na tela.
 - **Resumo e Relatórios** com totais por tipo, status e método de pagamento.
 - **Tema claro/escuro** e export/import de backup em JSON.
 - **App Android** gerado automaticamente por GitHub Actions, com ícone próprio e permissão de câmera.
@@ -48,7 +81,7 @@ Dica: `python scripts/demo_server.py` abre a tela com dados fictícios em http:/
 
 ## Qualidade
 
-- **61 testes automatizados**: unitários (regras de negócio e mapeamento), fluxo completo da API via MockMvc e uma suíte de segurança (injeção de SQL, XSS, validação, IDOR, concorrência, adulteração de HTTP).
+- **62 testes automatizados**: unitários (regras de negócio e mapeamento), fluxo completo da API via MockMvc e uma suíte de segurança (injeção de SQL, XSS, validação, IDOR, concorrência, adulteração de HTTP).
 - **Arquitetura Hexagonal** com domínio em Java puro, DTOs separando a API do banco e tratamento de erros padronizado.
 - **Deploy em Docker** no Render, com health check, e pipeline de build do APK no GitHub Actions.
 
@@ -115,7 +148,7 @@ Estacionamento/
 
 ## Modelo de dados
 
-**`auto_model`**: `id`, `placa` (única), `tipo` (`carro` | `moto`), `valor` (valor final), `valor_previsto`, `pago`, `entrada` (epoch ms), `foto` (JPEG em base64, opcional).
+**`auto_model`**: `id`, `placa` (única), `tipo` (`carro` | `moto`), `valor` (valor final), `valor_previsto`, `pago`, `entrada` (epoch ms), `saida` (epoch ms; vazio = ainda no pátio), `foto` (JPEG em base64, opcional).
 
 **`pagamento`** (0..N por veículo): `id`, `auto_id`, `metodo_pagamento` (`dinheiro` | `pix` | `cartao`), `valor` (o que o cliente entregou), `troco_dinheiro`, `troco_pix`, `data`.
 
@@ -179,7 +212,7 @@ A API responde em `/` e também em `/api` (ex.: `/Automoveis` e `/api/Automoveis
 |-------|--------|------|
 | `AutoServiceTest` | 7 | Regras de negócio (ports simulados) |
 | `MapperTest` | 3 | Mapeamento Domínio ↔ DTO |
-| `FluxoCompletoMockMvcTest` | 10 | Fluxo completo da API, prefixo `/api` e CORS |
+| `FluxoCompletoMockMvcTest` | 11 | Fluxo completo da API, prefixo `/api` e CORS |
 | `ApiExceptionHandlerTest` | 2 | Formato padronizado de erros |
 | `SecurityAttackIntegrationTest` | 38 | SQLi, XSS, validação, IDOR, concorrência, adulteração HTTP |
 | `EstacionamentoApplicationTests` | 1 | Carga de contexto com H2 |

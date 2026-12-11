@@ -114,12 +114,13 @@
   }
 </script>
 <script src="vendor/lucide.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="vendor/react.js"></script>
 <script src="vendor/react-dom.js"></script>
 <script src="vendor/babel.js"></script>
 
 <script type="text/babel">
-  const { useState, useEffect, useMemo, useRef } = React;
+  const { useState, useEffect, useMemo, useRef, useContext } = React;
 
   function Icon({name, size = 20, className = ''}){
     const ref = useRef(null);
@@ -144,12 +145,13 @@
   const ABAS = [
     { id:'inicio',     label:'Início',     icon:'home' },
     { id:'relatorios', label:'Relatórios', icon:'pie-chart' },
+    { id:'qrcodes',    label:'QR Codes',   icon:'qr-code' },
     { id:'blacklist',  label:'Blacklist',  icon:'ban' },
     { id:'config',     label:'Ajustes',    icon:'settings' },
   ];
 
   // Estas abrem em tela própria; o resto fica na inicial.
-  const TELAS_PROPRIAS = ['relatorios', 'blacklist', 'config'];
+  const TELAS_PROPRIAS = ['relatorios', 'qrcodes', 'blacklist', 'config'];
 
   function navDoHash(){
     const h = (location.hash || '').replace('#', '');
@@ -195,6 +197,39 @@
     return /^[A-Z]{3}[0-9]{4}$/.test(n) ? n.slice(0,3) + '-' + n.slice(3) : n;
   }
   function digitarPlaca(v){ return v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 8); }
+
+  // Maiúsculas SEMPRE (mesmo com Caps Lock desligado, teclado do celular ou colar texto),
+  // mantendo o cursor onde estava.
+  function handlePlaca(setter){
+    return e => {
+      const el = e.target, pos = el.selectionStart;
+      setter(digitarPlaca(el.value));
+      requestAnimationFrame(() => { try { el.setSelectionRange(pos, pos); } catch {} });
+    };
+  }
+
+  function hojeISO(){ return new Date().toLocaleDateString('sv-SE'); } // AAAA-MM-DD, horário local
+
+  // ---- Pix (BR Code estático) ----
+  function crc16(str){
+    let crc = 0xFFFF;
+    for(let i = 0; i < str.length; i++){
+      crc ^= str.charCodeAt(i) << 8;
+      for(let j = 0; j < 8; j++) crc = ((crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1)) & 0xFFFF;
+    }
+    return crc.toString(16).toUpperCase().padStart(4, '0');
+  }
+  function tlv(id, v){ return id + String(v.length).padStart(2, '0') + v; }
+  function semAcento(t){ return (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim().toUpperCase(); }
+  // Pix "copia e cola" para a chave + valor. Sem valor (0/vazio) o cliente digita no app do banco.
+  function brCode({chave, nome, cidade, valor}){
+    const conta = tlv('00', 'br.gov.bcb.pix') + tlv('01', (chave || '').trim());
+    let p = tlv('00', '01') + tlv('01', '11') + tlv('26', conta) + tlv('52', '0000') + tlv('53', '986');
+    if(Number(valor) > 0) p += tlv('54', Number(valor).toFixed(2));
+    p += tlv('58', 'BR') + tlv('59', semAcento(nome).slice(0, 25) || 'RECEBEDOR')
+       + tlv('60', semAcento(cidade).slice(0, 15) || 'BRASIL') + tlv('62', tlv('05', '***')) + '6304';
+    return p + crc16(p);
+  }
 
   // Data curta (sem segundos) e tempo de permanência.
   function fmtData(ms){ return new Date(ms).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' }); }
@@ -533,6 +568,300 @@
     )
   }
 
+  const ConfigCtx = React.createContext({ precos: {}, pix: {}, qrcodes: [] });
+
+  function QrSvg({texto, className}){
+    const qr = useMemo(() => {
+      try{
+        const q = window.qrcode(0, 'M'); q.addData(texto); q.make();
+        const n = q.getModuleCount(); let d = '';
+        for(let r = 0; r < n; r++) for(let c = 0; c < n; c++) if(q.isDark(r, c)) d += 'M' + (c + 4) + ' ' + (r + 4) + 'h1v1h-1z';
+        return { n, d };
+      }catch{ return null; }
+    }, [texto]);
+    if(!qr) return <div className="text-sm text-red-600 p-4">Não foi possível gerar o QR Code.</div>;
+    return (
+      <svg viewBox={'0 0 ' + (qr.n + 8) + ' ' + (qr.n + 8)} className={className} shapeRendering="crispEdges" role="img" aria-label="QR Code Pix">
+        <rect width="100%" height="100%" fill="#fff"/><path d={qr.d} fill="#000"/>
+      </svg>
+    );
+  }
+
+  // Tela cheia para o cliente escanear: fundo branco, QR grande e valor em destaque.
+  function QrTela({titulo, valor, texto, imagem, onClose}){
+    const [copiado, setCopiado] = useState(false);
+    useEffect(()=>{
+      const onKey = e => { if(e.key === 'Escape') onClose(); };
+      const antes = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKey);
+      return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = antes; };
+    }, []);
+    async function copiar(){
+      try{ await navigator.clipboard.writeText(texto); setCopiado(true); setTimeout(()=>setCopiado(false), 2000); }
+      catch{ alert('Não foi possível copiar neste aparelho.'); }
+    }
+    return (
+      <div className="fixed inset-0 z-[80] bg-white text-zinc-900 flex flex-col items-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
+        <button type="button" onClick={onClose} aria-label="Fechar" className="self-end p-3 rounded-full bg-zinc-100 hover:bg-zinc-200"><Icon name="x" className="w-5 h-5" /></button>
+        <div className="flex-1 w-full max-w-md flex flex-col items-center justify-center gap-3 text-center">
+          {titulo && <div className="text-lg font-semibold">{titulo}</div>}
+          {Number(valor) > 0 && <div className="text-4xl font-extrabold tracking-tight">{formatBRL(valor)}</div>}
+          {imagem
+            ? <img src={imagem} alt={'QR Code ' + (titulo || '')} className="w-full max-w-[min(80vw,26rem)] aspect-square object-contain rounded-2xl border border-zinc-200"/>
+            : <QrSvg texto={texto} className="w-full max-w-[min(80vw,26rem)] aspect-square rounded-2xl border border-zinc-200" />}
+          <div className="text-sm text-zinc-500">Aponte a câmera ou o app do banco para pagar com Pix</div>
+          {texto && !imagem && (
+            <button type="button" onClick={copiar} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-zinc-300 text-sm font-medium hover:bg-zinc-50">
+              <Icon name={copiado ? 'check' : 'copy'} className="w-4 h-4" />{copiado ? 'Copiado!' : 'Copiar Pix copia e cola'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Aba QR Codes ----
+  function QrPainel({cfg, salvarCfg}){
+    const pix = cfg.pix || {};
+    const qrs = cfg.qrcodes || [];
+    const [chave, setChave] = useState(pix.chave || '');
+    const [nomeRec, setNomeRec] = useState(pix.nome || '');
+    const [cidade, setCidade] = useState(pix.cidade || '');
+    useEffect(()=>{ setChave(pix.chave || ''); setNomeRec(pix.nome || ''); setCidade(pix.cidade || ''); }, [pix.chave, pix.nome, pix.cidade]);
+
+    const [avulso, setAvulso] = useState('');
+    const [nome, setNome] = useState('');
+    const [valor, setValor] = useState('');
+    const [origem, setOrigem] = useState('gerado');
+    const [imagem, setImagem] = useState(null);
+    const [erro, setErro] = useState('');
+    const [mostrar, setMostrar] = useState(null);
+    const temPix = !!(pix.chave || '').trim();
+    const inputCls = 'w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20';
+    const cardCls = 'p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40';
+
+    function salvarPix(e){
+      e.preventDefault();
+      if(!chave.trim()){ alert('Informe a chave Pix.'); return; }
+      salvarCfg('pix', { chave: chave.trim(), nome: nomeRec.trim(), cidade: cidade.trim() });
+    }
+    function textoDe(q){ return brCode({ chave: pix.chave, nome: pix.nome, cidade: pix.cidade, valor: q.valor }); }
+    function adicionar(e){
+      e.preventDefault();
+      if(!nome.trim()){ alert('Dê um nome ao QR Code (ex.: Carro R$ 20).'); return; }
+      if(origem === 'gerado' && !temPix){ alert('Cadastre a chave Pix primeiro.'); return; }
+      if(origem === 'imagem' && !imagem){ alert('Tire uma foto ou escolha a imagem do QR Code.'); return; }
+      const novo = { id: uuid(), nome: nome.trim(), valor: Number(valor) || 0, tipo: origem, imagem: origem === 'imagem' ? imagem : null };
+      salvarCfg('qrcodes', [...qrs, novo]);
+      setNome(''); setValor(''); setImagem(null); setErro('');
+    }
+    function remover(q){
+      if(!confirm('Remover o QR Code "' + q.nome + '"?')) return;
+      salvarCfg('qrcodes', qrs.filter(x => x.id !== q.id));
+    }
+    async function escolherImagem(e){
+      const f = e.target.files?.[0]; e.target.value = '';
+      if(!f) return;
+      try{ setImagem(await resizeImageFile(f, 1200, 0.92)); setErro(''); }
+      catch(err){ setErro(err.message || 'Falha ao processar a imagem.'); }
+    }
+
+    return (
+      <div className="grid grid-cols-1 gap-4">
+        <form onSubmit={salvarPix} className={cardCls + ' grid gap-3'}>
+          <div>
+            <div className="font-semibold">Recebedor Pix</div>
+            <div className="text-sm text-zinc-500 dark:text-zinc-400">Cadastre uma vez. Com a chave, o sistema gera o QR Code de qualquer valor.</div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-3">
+              <label htmlFor="px-chave" className="text-xs text-zinc-500 dark:text-zinc-400">Chave Pix (CPF/CNPJ, e-mail, celular com +55 ou aleatória)</label>
+              <input id="px-chave" value={chave} onChange={e=>setChave(e.target.value)} autoComplete="off" spellCheck={false} className={inputCls}/>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="px-nome" className="text-xs text-zinc-500 dark:text-zinc-400">Nome do recebedor</label>
+              <input id="px-nome" value={nomeRec} onChange={e=>setNomeRec(e.target.value)} maxLength={25} className={inputCls}/>
+            </div>
+            <div>
+              <label htmlFor="px-cidade" className="text-xs text-zinc-500 dark:text-zinc-400">Cidade</label>
+              <input id="px-cidade" value={cidade} onChange={e=>setCidade(e.target.value)} maxLength={15} className={inputCls}/>
+            </div>
+          </div>
+          <div><button className="px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110">Salvar recebedor</button></div>
+        </form>
+
+        <div className={cardCls + ' grid gap-3'}>
+          <div>
+            <div className="font-semibold">Cobrança avulsa</div>
+            <div className="text-sm text-zinc-500 dark:text-zinc-400">Digite o valor e mostre o QR Code ao cliente.</div>
+          </div>
+          <div className="flex items-end gap-2 flex-wrap">
+            <div className="flex-1 min-w-[8rem]">
+              <label htmlFor="px-avulso" className="text-xs text-zinc-500 dark:text-zinc-400">Valor (R$)</label>
+              <input id="px-avulso" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0,00" value={avulso}
+                     onChange={e=>setAvulso(e.target.value.replace(',','.'))} className={inputCls}/>
+            </div>
+            <button type="button" disabled={!temPix || !(Number(avulso) > 0)}
+                    onClick={()=>setMostrar({ titulo: 'Cobrança', valor: Number(avulso), texto: textoDe({ valor: avulso }) })}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110 disabled:opacity-40">
+              <Icon name="qr-code" className="w-4 h-4" /> Mostrar QR
+            </button>
+          </div>
+          {!temPix && <div className="text-xs text-amber-700 dark:text-amber-300">Cadastre a chave Pix acima para gerar QR Codes.</div>}
+        </div>
+
+        <form onSubmit={adicionar} className={cardCls + ' grid gap-3'}>
+          <div>
+            <div className="font-semibold">Novo QR Code salvo</div>
+            <div className="text-sm text-zinc-500 dark:text-zinc-400">Atalhos com valor pronto (ex.: Carro, Moto, Evento) ou a foto de um QR Code que você já tem.</div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="qr-nome" className="text-xs text-zinc-500 dark:text-zinc-400">Nome</label>
+              <input id="qr-nome" value={nome} onChange={e=>setNome(e.target.value)} placeholder="Ex.: Carro" className={inputCls}/>
+            </div>
+            <div>
+              <label htmlFor="qr-valor" className="text-xs text-zinc-500 dark:text-zinc-400">Valor (R$, opcional)</label>
+              <input id="qr-valor" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0,00" value={valor}
+                     onChange={e=>setValor(e.target.value.replace(',','.'))} className={inputCls}/>
+            </div>
+          </div>
+          <div className="flex gap-2 flex-wrap text-sm">
+            {[['gerado','Gerar pela minha chave Pix'],['imagem','Usar foto/imagem do QR Code']].map(([v,l]) => (
+              <button type="button" key={v} onClick={()=>setOrigem(v)}
+                      className={'px-3 py-2 rounded-xl border transition ' + (origem===v ? 'bg-brand-600 text-zinc-900 border-brand-600 font-semibold' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>{l}</button>
+            ))}
+          </div>
+          {origem === 'imagem' && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <BotaoFoto temFoto={!!imagem} onFoto={d=>{ setErro(''); setImagem(d); }} onErro={setErro}
+                         className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"/>
+              <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                <Icon name="image" className="w-4 h-4" /> Escolher imagem
+                <input type="file" accept="image/*" className="hidden" onChange={escolherImagem}/>
+              </label>
+              {imagem && <img src={imagem} alt="Prévia do QR Code" className="w-16 h-16 rounded-lg object-contain bg-white border border-zinc-200"/>}
+              {erro && <div className="text-xs text-red-600">{erro}</div>}
+            </div>
+          )}
+          <div><button className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110"><Icon name="plus" className="w-4 h-4" />Salvar QR Code</button></div>
+        </form>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {qrs.length === 0 && (
+            <div className="lg:col-span-2 p-6 text-center rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/40 text-sm text-zinc-500 dark:text-zinc-400">Nenhum QR Code salvo ainda.</div>
+          )}
+          {qrs.map(q => {
+            const gerado = q.tipo !== 'imagem';
+            const texto = gerado && temPix ? textoDe(q) : null;
+            return (
+              <div key={q.id} className="p-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 flex items-center gap-3">
+                <button type="button" onClick={()=>setMostrar({ titulo: q.nome, valor: q.valor, texto, imagem: q.imagem })} disabled={gerado && !temPix}
+                        aria-label={'Mostrar QR Code ' + q.nome} className="w-20 h-20 shrink-0 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-white disabled:opacity-40">
+                  {gerado ? (texto ? <QrSvg texto={texto} className="w-full h-full"/> : <Icon name="qr-code" className="w-6 h-6 text-zinc-400" />) : <img src={q.imagem} alt="" className="w-full h-full object-contain"/>}
+                </button>
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold truncate">{q.nome}</div>
+                  <div className="text-sm text-zinc-500 dark:text-zinc-400">{q.valor > 0 ? formatBRL(q.valor) : 'Valor livre'} · {gerado ? 'gerado pela chave' : 'imagem'}</div>
+                </div>
+                <button type="button" onClick={()=>setMostrar({ titulo: q.nome, valor: q.valor, texto, imagem: q.imagem })} disabled={gerado && !temPix}
+                        className="shrink-0 px-3 py-2 rounded-xl bg-brand-600 text-zinc-900 text-sm font-semibold hover:brightness-110 disabled:opacity-40">Mostrar</button>
+                <button type="button" onClick={()=>remover(q)} title="Remover QR Code" aria-label="Remover QR Code" className="shrink-0 p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
+              </div>
+            );
+          })}
+        </div>
+
+        {mostrar && <QrTela {...mostrar} onClose={()=>setMostrar(null)} />}
+      </div>
+    );
+  }
+
+  // ---- Preço do dia (Ajustes) ----
+  function PrecoDiaCard({cfg, salvarCfg}){
+    const pr = cfg.precos || {};
+    const [carro, setCarro] = useState(pr.carro ?? '');
+    const [moto, setMoto] = useState(pr.moto ?? '');
+    useEffect(()=>{ setCarro(pr.carro ?? ''); setMoto(pr.moto ?? ''); }, [pr.carro, pr.moto]);
+    const num = v => (v === '' || v === null) ? '' : Number(v);
+    const campo = 'w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20';
+    function salvar(e){
+      e.preventDefault();
+      salvarCfg('precos', { carro: num(carro), moto: num(moto), data: hojeISO() });
+    }
+    const velho = pr.data && pr.data !== hojeISO();
+    return (
+      <form onSubmit={salvar} className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 grid gap-3">
+        <div>
+          <div className="font-semibold">Preço do dia</div>
+          <div className="text-sm text-zinc-500 dark:text-zinc-400">Entra sozinho em cada veículo novo. No cadastro ainda dá para apagar e digitar outro valor.</div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="pd-carro" className="text-xs text-zinc-500 dark:text-zinc-400">Carro (R$)</label>
+            <input id="pd-carro" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0,00" value={carro} onChange={e=>setCarro(e.target.value.replace(',','.'))} className={campo}/>
+          </div>
+          <div>
+            <label htmlFor="pd-moto" className="text-xs text-zinc-500 dark:text-zinc-400">Moto (R$)</label>
+            <input id="pd-moto" type="number" inputMode="decimal" step="0.01" min="0" placeholder="0,00" value={moto} onChange={e=>setMoto(e.target.value.replace(',','.'))} className={campo}/>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 flex-wrap">
+          <button className="px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110">Salvar preço do dia</button>
+          {pr.data && <span className={'text-xs ' + (velho ? 'text-amber-700 dark:text-amber-300' : 'text-zinc-500 dark:text-zinc-400')}>
+            {velho ? 'Definido em ' + pr.data.split('-').reverse().join('/') + ' — confirme os valores de hoje.' : 'Definido hoje.'}</span>}
+        </div>
+      </form>
+    );
+  }
+
+  // ---- Seleção em massa ----
+  function MassaBar({n, total, onTodos, onSair, onPagar, onCancelar}){
+    const btn = 'px-3 py-2 rounded-xl text-sm font-semibold active:scale-95 transition disabled:opacity-40';
+    return (
+      <div className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 md:max-w-2xl md:mx-auto z-[45] p-3 rounded-2xl bg-zinc-900 text-zinc-100 border border-zinc-700 shadow-2xl flex items-center gap-2 flex-wrap">
+        <div className="text-sm mr-auto"><b>{n}</b> selecionado{n === 1 ? '' : 's'}{total > 0 ? ' · ' + formatBRL(total) : ''}</div>
+        <button type="button" onClick={onTodos} className={btn + ' border border-zinc-600 hover:bg-zinc-800'}>Todos</button>
+        <button type="button" disabled={!n} onClick={onPagar} className={btn + ' bg-emerald-600 text-white hover:brightness-110'}>Pagos</button>
+        <button type="button" disabled={!n} onClick={onSair} className={btn + ' bg-brand-600 text-zinc-900 hover:brightness-110'}>Saíram</button>
+        <button type="button" onClick={onCancelar} aria-label="Cancelar seleção" className={btn + ' border border-zinc-600 hover:bg-zinc-800'}>✕</button>
+      </div>
+    );
+  }
+
+  function MassaPagarModal({alvos, onConfirmar, onClose}){
+    const [metodo, setMetodo] = useState('pix');
+    const [sair, setSair] = useState(true);
+    const pagaveis = alvos.filter(i => !i.pago && i.valor > 0);
+    const total = pagaveis.reduce((s, i) => s + i.valor, 0);
+    return (
+      <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50" onMouseDown={e=>{ if(e.target === e.currentTarget) onClose(); }}>
+        <div role="dialog" aria-modal="true" aria-label="Pagamento em massa"
+             className="w-full sm:max-w-md bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] grid gap-4 animate-slideUp sm:animate-pop">
+          <div>
+            <div className="font-semibold text-lg">Marcar como pagos</div>
+            <div className="text-sm text-zinc-500 dark:text-zinc-400">
+              {pagaveis.length} veículo{pagaveis.length === 1 ? '' : 's'} · {formatBRL(total)} (valor previsto de cada um)
+              {alvos.length > pagaveis.length && <span className="block text-amber-700 dark:text-amber-300">{alvos.length - pagaveis.length} já pago(s) ou sem valor serão ignorados.</span>}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {METODOS_PAGAMENTO.map(m => (
+              <button type="button" key={m.value} onClick={()=>setMetodo(m.value)}
+                      className={'px-3 py-3 rounded-xl border font-semibold transition ' + (metodo===m.value ? 'bg-brand-600 text-zinc-900 border-brand-600' : 'border-zinc-200 dark:border-zinc-800')}>{m.label}</button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sair} onChange={e=>setSair(e.target.checked)} className="w-4 h-4 accent-amber-500"/>Marcar também como saíram</label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800">Cancelar</button>
+            <button type="button" disabled={!pagaveis.length} onClick={()=>onConfirmar(metodo, sair)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold hover:brightness-110 disabled:opacity-40">Confirmar</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   function RelatorioCard({icon, titulo, total, pago, dinheiro, pix, semMetodo, troco, pend, itens, destaque}){
     const linha = (rotulo, valor, sub, cls='') => (
       <li className={'flex justify-between gap-3 ' + cls}>
@@ -735,13 +1064,21 @@
     )
   }
 
-  function AddForm({onAdd}){
+  function AddForm({onAdd, precos, onAjustes}){
     const [placa, setPlaca] = useState('');
     const [tipo, setTipo] = useState('carro');
     const [valor, setValor] = useState('');
     const [pago, setPago] = useState(false);
     const [pagamentos, setPagamentos] = useState([]);
     const [saving, setSaving] = useState(false);
+    const [valorManual, setValorManual] = useState(false);
+
+    // Preço do dia entra sozinho (por tipo) até o operador digitar outro valor.
+    useEffect(()=>{
+      if(valorManual) return;
+      const pr = precos?.[tipo];
+      setValor(pr !== undefined && pr !== '' && pr !== null ? String(pr) : '');
+    }, [tipo, precos, valorManual]);
 
     function togglePago(checked){
       setPago(checked);
@@ -784,7 +1121,7 @@
       try{
         if(await onAdd(novo)){
           setPlaca('');
-          setValor('');
+          setValorManual(false);
           setPago(false);
           setTipo('carro');
           setPagamentos([]);
@@ -799,7 +1136,7 @@
               <div className="grid grid-cols-1 gap-3 min-w-0 sm:grid-cols-2 md:grid-cols-12 md:items-end">
                 <div className="md:col-span-3">
                   <label htmlFor="add-placa" className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
-                  <input id="add-placa" value={placa} onChange={e=>setPlaca(digitarPlaca(e.target.value))} placeholder="ABC1D23" maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                  <input id="add-placa" value={placa} onChange={handlePlaca(setPlaca)} placeholder="ABC1D23" maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false}
                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 uppercase tracking-wide outline-none focus:ring-4 focus:ring-brand-500/20"/>
                 </div>
                 <div className="md:col-span-2">
@@ -812,8 +1149,15 @@
                 </div>
                 <div className="md:col-span-2">
                   <label htmlFor="add-valor" className="text-xs text-zinc-500 dark:text-zinc-400">Valor previsto (R$)</label>
-                  <input id="add-valor" inputMode="decimal" value={valor} onChange={e=>setValor(e.target.value.replace(',','.'))} type="number" step="0.01" min="0" placeholder="0,00"
+                  <input id="add-valor" inputMode="decimal" value={valor} onChange={e=>{ setValor(e.target.value.replace(',','.')); setValorManual(true); }} type="number" step="0.01" min="0" placeholder="0,00"
                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
+                  {precos?.[tipo] ? (
+                    <button type="button" onClick={onAjustes} className={'mt-1 text-[11px] text-left hover:underline ' + (precos.data && precos.data !== hojeISO() ? 'text-amber-700 dark:text-amber-300' : 'text-zinc-500 dark:text-zinc-400')}>
+                      Preço do dia: {formatBRL(precos[tipo])}{precos.data && precos.data !== hojeISO() ? ' (de ' + precos.data.split('-').reverse().join('/') + ' — confirmar)' : ''}
+                    </button>
+                  ) : (
+                    <button type="button" onClick={onAjustes} className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 hover:underline">Definir preço do dia em Ajustes</button>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 sm:col-span-2 md:col-span-3">
                   <input id="pago" type="checkbox" checked={pago} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-brand-600 accent-amber-500"/>
@@ -834,7 +1178,11 @@
     )
   }
 
-  function Row({item, onUpdate, onDelete}){
+  function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
+    const cfg = useContext(ConfigCtx);
+    const temPixCfg = !!(cfg.pix?.chave || '').trim();
+    const [verQr, setVerQr] = useState(false);
+    const selecionado = !!(sel && sel.includes(item.id));
     const [editing, setEditing] = useState(false);
     const [tempPlaca, setTempPlaca] = useState(item.placa);
     const [tempTipo, setTempTipo] = useState(item.tipo);
@@ -943,8 +1291,10 @@
     const fieldCls = "w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20";
 
     return (
-            <div className="p-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 hover:shadow-sm transition animate-fadeIn">
+            <div onClick={modoSel ? (()=>onToggle(item.id)) : undefined}
+                 className={'p-3 rounded-2xl border bg-white/70 dark:bg-zinc-900/40 hover:shadow-sm transition animate-fadeIn ' + (modoSel ? 'cursor-pointer ' : '') + (selecionado ? 'border-brand-500 ring-2 ring-brand-500/40' : 'border-zinc-200 dark:border-zinc-800')}>
               <div className="flex items-center gap-3">
+            {modoSel && <input type="checkbox" checked={selecionado} readOnly aria-label={'Selecionar ' + formatPlaca(item.placa)} className="w-5 h-5 shrink-0 accent-amber-500 pointer-events-none"/>}
             {item.foto ? (
               <button type="button" onClick={()=>setVerFoto(true)} title="Ver foto" aria-label="Ver foto" className="w-10 h-10 shrink-0 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800">
                 <img src={item.foto} alt={'Foto de ' + formatPlaca(item.placa)} className="w-full h-full object-cover"/>
@@ -960,7 +1310,7 @@
                 </div>
                 <button type="button" onClick={()=>onUpdate(item.id, { saida: item.saida ? 0 : Date.now() })}
                         title={item.saida ? 'Voltar ao pátio' : 'Marcar que saiu'}
-                        className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                        className={"shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" + (modoSel ? " pointer-events-none opacity-40" : "")}>
                   <Icon name="log-out" className="w-4 h-4" />
                   {item.saida ? 'Voltar' : 'Saiu'}
                 </button>
@@ -980,9 +1330,12 @@
                           <span className="block text-xs font-normal text-zinc-500 dark:text-zinc-400">previsto {formatBRL(previstoItem)}</span>
                   )}
                 </div>
-                <div className="flex items-center gap-3 shrink-0 ml-auto">
+                <div className={"flex items-center gap-3 shrink-0 ml-auto" + (modoSel ? " pointer-events-none opacity-40" : "")}>
                   <div className="text-lg font-semibold">{formatBRL(item.valor)}</div>
                   <div className="flex items-center gap-1">
+                    {!item.pago && temPixCfg && item.valor > 0 && (
+                      <button type="button" onClick={()=>setVerQr(true)} title="Mostrar QR Code Pix" aria-label="Mostrar QR Code Pix" className="p-2.5 sm:p-2 rounded-xl transition hover:bg-zinc-100 dark:hover:bg-zinc-800"><Icon name="qr-code" className="w-5 h-5" /></button>
+                    )}
                     <button onClick={abrirEditor} title={item.pago ? 'Editar veículo / pagamento' : 'Confirmar pagamento / editar'} aria-label={item.pago ? 'Editar veículo ou pagamento' : 'Confirmar pagamento ou editar'}
                             className="p-2.5 sm:p-2 rounded-xl transition hover:bg-zinc-100 dark:hover:bg-zinc-800">
                       <Icon name={item.pago ? 'pencil' : 'badge-check'} className="w-5 h-5" />
@@ -1013,7 +1366,7 @@
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                               <div>
                                 <label htmlFor={'ed-placa-'+item.id} className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
-                                <input id={'ed-placa-'+item.id} value={tempPlaca} onChange={e=>setTempPlaca(digitarPlaca(e.target.value))} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} className={fieldCls + ' uppercase tracking-wide'}/>
+                                <input id={'ed-placa-'+item.id} value={tempPlaca} onChange={handlePlaca(setTempPlaca)} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} className={fieldCls + ' uppercase tracking-wide'}/>
                               </div>
                               <div>
                                 <label htmlFor={'ed-tipo-'+item.id} className="text-xs text-zinc-500 dark:text-zinc-400">Tipo</label>
@@ -1061,6 +1414,8 @@
                       </div>
               )}
 
+              {verQr && <QrTela titulo={formatPlaca(item.placa)} valor={item.valor} texto={brCode({ ...cfg.pix, valor: item.valor })} onClose={()=>setVerQr(false)} />}
+
               {verFoto && item.foto && (
                 <div onClick={()=>setVerFoto(false)} className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 animate-fadeIn">
                   <img src={item.foto} alt={'Foto de ' + formatPlaca(item.placa)} className="max-w-full max-h-full rounded-xl object-contain"/>
@@ -1070,15 +1425,19 @@
     )
   }
 
-  function List({items, search, tab, paymentFilter, ...handlers}){
+  function filtrarItens(items, search, tab, paymentFilter){
     const busca = normPlaca(search);
-    const filtered = items.filter(it =>
+    return items.filter(it =>
             (tab==='sairam' ? !!it.saida : (!it.saida && (tab==='todos' || it.tipo===tab))) &&
             normPlaca(it.placa).includes(busca) &&
             (paymentFilter==='todos' ||
                     (paymentFilter==='pagos' && it.pago) ||
                     (paymentFilter==='pendentes' && !it.pago))
     );
+  }
+
+  function List({items, search, tab, paymentFilter, ...handlers}){
+    const filtered = filtrarItens(items, search, tab, paymentFilter);
 
     return (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -1128,7 +1487,7 @@
               <div className="grid grid-cols-1 gap-3 min-w-0 sm:grid-cols-2 md:grid-cols-12 md:items-end">
                 <div className="md:col-span-3">
                   <label htmlFor="bl-placa" className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
-                  <input id="bl-placa" value={placa} onChange={e=>setPlaca(digitarPlaca(e.target.value))} placeholder="ABC1D23" maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                  <input id="bl-placa" value={placa} onChange={handlePlaca(setPlaca)} placeholder="ABC1D23" maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false}
                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 uppercase tracking-wide outline-none focus:ring-4 focus:ring-red-500/20"/>
                 </div>
                 <div className="md:col-span-4">
@@ -1252,9 +1611,10 @@
     )
   }
 
-  function ConfigPainel({theme, setTheme, items, loadItems, clearAll}){
+  function ConfigPainel({theme, setTheme, items, loadItems, clearAll, cfg, salvarCfg}){
     return (
             <div className="grid grid-cols-1 gap-4">
+              <PrecoDiaCard cfg={cfg} salvarCfg={salvarCfg} />
               <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40">
                 <div className="flex items-center justify-between flex-wrap gap-3">
                   <div>
@@ -1368,6 +1728,44 @@
   const [search, setSearch] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('todos');
 
+    // Configurações compartilhadas (preço do dia, Pix, QR Codes): servidor + cópia local.
+    const [cfg, setCfg] = useState(() => {
+      const base = { precos: {}, pix: {}, qrcodes: [] };
+      try { return { ...base, ...JSON.parse(localStorage.getItem('cfg') || '{}') }; } catch { return base; }
+    });
+    function persistirCfgLocal(c){ try { localStorage.setItem('cfg', JSON.stringify(c)); } catch {} }
+    async function loadConfig(){
+      try{
+        const res = await fetch(API_ROOT + '/Config');
+        if(!res.ok) return;
+        const mapa = await res.json();
+        const lidos = {};
+        for(const k of ['precos', 'pix', 'qrcodes']){
+          if(mapa[k]) { try { lidos[k] = JSON.parse(mapa[k]); } catch {} }
+        }
+        setCfg(prev => { const novo = { ...prev, ...lidos }; persistirCfgLocal(novo); return novo; });
+      }catch(err){ console.error('Falha ao carregar configurações:', err); }
+    }
+    async function salvarCfg(chave, valor){
+      setCfg(prev => { const novo = { ...prev, [chave]: valor }; persistirCfgLocal(novo); return novo; });
+      marcarAcaoLocal();
+      try{
+        const res = await fetch(API_ROOT + '/Config/' + chave, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valor: JSON.stringify(valor) })
+        });
+        if(!res.ok) throw new Error();
+      }catch{
+        alert('Salvo só neste aparelho: não foi possível sincronizar com o servidor.');
+      }
+    }
+
+    // Seleção em massa (saída/pagamento de vários de uma vez).
+    const [modoSel, setModoSel] = useState(false);
+    const [sel, setSel] = useState([]);
+    const [massaPagar, setMassaPagar] = useState(false);
+    function sairDoModoSel(){ setModoSel(false); setSel([]); setMassaPagar(false); }
+    function toggleSel(id){ setSel(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }
+
     // `navId` = item do menu clicado (para destacar). A TELA é derivada dele:
     // só Relatórios e Blacklist têm tela própria; o resto fica na inicial.
     const [navId, setNavId] = useState(navDoHash);
@@ -1404,7 +1802,7 @@
       ecosLocais.current.push(Date.now());
     }
 
-    useEffect(()=>{ loadItems(); loadBlacklist(); }, []);
+    useEffect(()=>{ loadItems(); loadBlacklist(); loadConfig(); }, []);
 
     // Atualização em tempo real via Server-Sent Events. Reconecta automaticamente
     // em background sem bloquear a UI. Mantém a tela operável durante cold start.
@@ -1453,6 +1851,7 @@
           }
           loadItems({ silent: true });
           loadBlacklist();
+          loadConfig();
         }, 350);
       }
 
@@ -1647,6 +2046,30 @@
       }
     }
 
+    const visiveis = filtrarItens(items, search, tab, paymentFilter);
+    const selItens = items.filter(i => sel.includes(i.id));
+
+    async function saidaEmMassa(){
+      const alvos = selItens.filter(i => !i.saida);
+      if(!alvos.length){ alert('Os selecionados já saíram.'); return; }
+      const pend = alvos.filter(i => !i.pago);
+      if(pend.length && !confirm(pend.length + ' dos ' + alvos.length + ' ainda estão PENDENTES de pagamento (' + formatBRL(pend.reduce((s,i)=>s+i.valor,0)) + '). Marcar a saída mesmo assim?')) return;
+      const agora = Date.now();
+      await Promise.all(alvos.map(i => updateItem(i.id, { saida: agora })));
+      sairDoModoSel();
+    }
+
+    async function pagamentoEmMassa(metodo, tambemSair){
+      const alvos = selItens.filter(i => !i.pago && i.valor > 0);
+      const agora = Date.now();
+      await Promise.all(alvos.map(i => updateItem(i.id, {
+        pago: true, valorPrevisto: i.valor,
+        pagamentos: [{ id: uuid(), metodo, valor: i.valor, trocoDinheiro: 0, trocoPix: 0 }],
+        ...(tambemSair && !i.saida ? { saida: agora } : {}),
+      })));
+      sairDoModoSel();
+    }
+
     const carros = useMemo(()=> items.filter(i=>i.tipo==='carro'), [items]);
     const motos = useMemo(()=> items.filter(i=>i.tipo==='moto'), [items]);
 
@@ -1703,6 +2126,7 @@
     if(loading) return <Splash />;
 
     return (
+            <ConfigCtx.Provider value={cfg}>
             <div className="app-shell flex flex-col">
               <Header navId={navId} irPara={irPara} theme={theme} setTheme={setTheme} />
 
@@ -1739,30 +2163,41 @@
                 </button>
               }>
                 <div className="grid grid-cols-1 gap-4 min-w-0">
-                  <AddForm onAdd={addItem} />
+                  <AddForm onAdd={addItem} precos={cfg.precos} onAjustes={()=>irPara('config')} />
 
                   <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center min-w-0">
                     <Tabs tab={tab} setTab={setTab} />
                     <PaymentFilter paymentFilter={paymentFilter} setPaymentFilter={setPaymentFilter} />
                     <div className="hidden sm:block flex-1"></div>
+                    <button type="button" onClick={()=> modoSel ? sairDoModoSel() : setModoSel(true)} aria-pressed={modoSel}
+                            className={'shrink-0 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-sm transition ' + (modoSel ? 'bg-brand-600 text-zinc-900 border-brand-600 font-semibold' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
+                      <Icon name="list-checks" className="w-4 h-4" />{modoSel ? 'Concluir' : 'Selecionar'}
+                    </button>
                     <div className="relative min-w-0">
                       <Icon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar placa…" aria-label="Buscar placa"
+                      <input value={search} onChange={handlePlaca(setSearch)} autoCapitalize="characters" placeholder="Buscar placa…" aria-label="Buscar placa"
                              className="w-full min-w-0 sm:w-64 pl-9 pr-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
                     </div>
                   </div>
 
                   <List items={items} search={search} tab={tab} paymentFilter={paymentFilter}
                         onUpdate={updateItem} onDelete={removeItem}
+                        modoSel={modoSel} sel={sel} onToggle={toggleSel}
                   />
+                  {modoSel && (
+                    <MassaBar n={sel.length} total={selItens.reduce((s,i)=>s+i.valor,0)}
+                              onTodos={()=>setSel(sel.length === visiveis.length ? [] : visiveis.map(i=>i.id))}
+                              onSair={saidaEmMassa} onPagar={()=>setMassaPagar(true)} onCancelar={sairDoModoSel} />
+                  )}
+                  {massaPagar && <MassaPagarModal alvos={selItens} onClose={()=>setMassaPagar(false)} onConfirmar={pagamentoEmMassa} />}
                 </div>
               </Section>
               </div>
               )}
 
               {aba === 'config' && (
-              <Section id="config" title="Ajustes" subtitle="Aparência e cópia de segurança dos dados">
-                <ConfigPainel theme={theme} setTheme={setTheme} items={items} loadItems={loadItems} clearAll={clearAll} />
+              <Section id="config" title="Ajustes" subtitle="Preço do dia, aparência e cópia de segurança dos dados">
+                <ConfigPainel theme={theme} setTheme={setTheme} items={items} loadItems={loadItems} clearAll={clearAll} cfg={cfg} salvarCfg={salvarCfg} />
               </Section>
               )}
 
@@ -1781,6 +2216,12 @@
               </Section>
               )}
 
+              {aba === 'qrcodes' && (
+              <Section id="qrcodes" title="QR Codes" subtitle="Cobrança por Pix sem ditar a chave na fila">
+                <QrPainel cfg={cfg} salvarCfg={salvarCfg} />
+              </Section>
+              )}
+
               {aba === 'blacklist' && (
               <Section id="blacklist" title="Blacklist" subtitle="Veículos que saíram sem pagar">
                 <div className="grid grid-cols-1 gap-4">
@@ -1794,6 +2235,7 @@
 
               <BottomNav navId={navId} irPara={irPara} />
             </div>
+            </ConfigCtx.Provider>
     )
   }
 

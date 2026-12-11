@@ -6,7 +6,7 @@ on:
       api-base-url:
         description: 'URL base da API (termina em /api)'
         required: true
-        default: 'https://estacionamento-uers.onrender.com/api'
+        default: 'https://estacionamento-28m0.onrender.com/api'
   push:
     branches: [Main]
 
@@ -39,7 +39,7 @@ jobs:
 
       - name: Preparar index.html com URL da API para o APK
         run: |
-          API_URL="${{ github.event.inputs.api-base-url || 'https://estacionamento-uers.onrender.com/api' }}"
+          API_URL="${{ github.event.inputs.api-base-url || 'https://estacionamento-28m0.onrender.com/api' }}"
           cp ../src/main/resources/static/index.html ./index.html.apk
           sed -i "s|<meta name=\"api-base\" content=\"\" />|<meta name=\"api-base\" content=\"$API_URL\" />|" ./index.html.apk
           grep '<meta name="api-base"' ./index.html.apk

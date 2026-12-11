@@ -82,6 +82,11 @@ public class AutoRepositoryAdapter implements AutoRepositoryPort {
         );
         auto.setValorPrevisto(e.getValorPrevisto());
         auto.setFoto(e.getFoto());
+        auto.setCor(e.getCor());
+        auto.setFileira(e.getFileira());
+        auto.setFicha(e.getFicha());
+        auto.setIsento(e.getIsento());
+        auto.setMotivoIsencao(e.getMotivoIsencao());
         auto.setSaida(e.getSaida());
         return auto;
     }
@@ -109,6 +114,11 @@ public class AutoRepositoryAdapter implements AutoRepositoryPort {
         e.setPago(a.getPago());
         e.setEntrada(a.getEntrada());
         e.setFoto(a.getFoto());
+        e.setCor(a.getCor());
+        e.setFileira(a.getFileira());
+        e.setFicha(a.getFicha());
+        e.setIsento(a.getIsento());
+        e.setMotivoIsencao(a.getMotivoIsencao());
         e.setSaida(a.getSaida());
 
         List<PagamentoEntity> pagamentos = new ArrayList<>();

@@ -31,6 +31,12 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Compilar a tela (frontend)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
       - name: Preparar index.html com URL da API para o APK
         run: |
           API_URL="${{ github.event.inputs.api-base-url || 'https://estacionamento-uers.onrender.com/api' }}"
@@ -48,7 +54,7 @@ jobs:
           cp ./index.html.apk ../src/main/resources/static/index.html
 
       - name: Ícone do app
-        run: npx capacitor-assets generate --android --iconBackgroundColor '#17191D' --iconBackgroundColorDark '#17191D'
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#17191D' --iconBackgroundColorDark '#17191D' --splashBackgroundColor '#17191D' --splashBackgroundColorDark '#17191D'
 
       - name: Permissão de câmera no AndroidManifest
         run: |

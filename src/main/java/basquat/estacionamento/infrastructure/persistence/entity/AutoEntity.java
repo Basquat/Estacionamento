@@ -42,6 +42,21 @@ public class AutoEntity {
     @Column(name = "foto", columnDefinition = "TEXT")
     private String foto;
 
+    @Column(name = "cor", length = 30)
+    private String cor;
+
+    @Column(name = "fileira", length = 40)
+    private String fileira;
+
+    @Column(name = "ficha")
+    private Integer ficha;
+
+    @Column(name = "isento")
+    private Boolean isento;
+
+    @Column(name = "motivo_isencao", length = 200)
+    private String motivoIsencao;
+
     @OneToMany(cascade = jakarta.persistence.CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @BatchSize(size = 200)
     @JoinColumn(
@@ -133,5 +148,45 @@ public class AutoEntity {
 
     public void setSaida(Long saida) {
         this.saida = saida;
+    }
+
+    public String getCor() {
+        return cor;
+    }
+
+    public void setCor(String cor) {
+        this.cor = cor;
+    }
+
+    public String getFileira() {
+        return fileira;
+    }
+
+    public void setFileira(String fileira) {
+        this.fileira = fileira;
+    }
+
+    public Integer getFicha() {
+        return ficha;
+    }
+
+    public void setFicha(Integer ficha) {
+        this.ficha = ficha;
+    }
+
+    public Boolean getIsento() {
+        return isento;
+    }
+
+    public void setIsento(Boolean isento) {
+        this.isento = isento;
+    }
+
+    public String getMotivoIsencao() {
+        return motivoIsencao;
+    }
+
+    public void setMotivoIsencao(String motivoIsencao) {
+        this.motivoIsencao = motivoIsencao;
     }
 }

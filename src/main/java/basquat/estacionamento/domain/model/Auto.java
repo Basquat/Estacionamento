@@ -19,6 +19,11 @@ public class Auto {
     private Long saida; // epoch ms; null = ainda no pátio
     private List<Pagamento> pagamentos = new ArrayList<>();
     private String foto; // data URL base64; null = sem foto
+    private String cor;            // cor do veículo (texto livre curto)
+    private String fileira;        // fileira/setor onde está (nomes definidos em Ajustes)
+    private Integer ficha;         // número do cartãozinho entregue ao cliente
+    private Boolean isento;        // entrada sem cobrança (família, vizinho, cortesia)
+    private String motivoIsencao;  // por que foi isento
 
     public Auto() {}
 
@@ -113,5 +118,45 @@ public class Auto {
 
     public void setSaida(Long saida) {
         this.saida = saida;
+    }
+
+    public String getCor() {
+        return cor;
+    }
+
+    public void setCor(String cor) {
+        this.cor = cor;
+    }
+
+    public String getFileira() {
+        return fileira;
+    }
+
+    public void setFileira(String fileira) {
+        this.fileira = fileira;
+    }
+
+    public Integer getFicha() {
+        return ficha;
+    }
+
+    public void setFicha(Integer ficha) {
+        this.ficha = ficha;
+    }
+
+    public Boolean getIsento() {
+        return isento;
+    }
+
+    public void setIsento(Boolean isento) {
+        this.isento = isento;
+    }
+
+    public String getMotivoIsencao() {
+        return motivoIsencao;
+    }
+
+    public void setMotivoIsencao(String motivoIsencao) {
+        this.motivoIsencao = motivoIsencao;
     }
 }

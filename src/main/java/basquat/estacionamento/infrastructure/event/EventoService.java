@@ -4,7 +4,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import org.springframework.http.MediaType;
+
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -44,6 +48,21 @@ public class EventoService implements basquat.estacionamento.application.port.ou
         for (SseEmitter emitter : emitters) {
             try {
                 emitter.send(SseEmitter.event().name("atualizacao").data("atualizado"));
+            } catch (Exception e) {
+                emitters.remove(emitter);
+            }
+        }
+    }
+
+    @Override
+    public void notificar(String tipo, String acao, Object dados) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("tipo", tipo);
+        payload.put("acao", acao);
+        payload.put("dados", dados);
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().name("atualizacao").data(payload, MediaType.APPLICATION_JSON));
             } catch (Exception e) {
                 emitters.remove(emitter);
             }

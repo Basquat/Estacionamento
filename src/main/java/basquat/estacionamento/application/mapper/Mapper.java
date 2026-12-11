@@ -25,6 +25,11 @@ public class Mapper {
         model.setValor(request.getValor());
         model.setValorPrevisto(request.getValorPrevisto());
         model.setEntrada(System.currentTimeMillis());
+        model.setCor(vazioParaNull(request.getCor()));
+        model.setFileira(vazioParaNull(request.getFileira()));
+        model.setFicha(request.getFicha() == null || request.getFicha() == 0 ? null : request.getFicha());
+        model.setIsento(Boolean.TRUE.equals(request.getIsento()));
+        model.setMotivoIsencao(Boolean.TRUE.equals(request.getIsento()) ? request.getMotivoIsencao().trim() : null);
 
         if (request.getPagamentos() != null) {
             List<Pagamento> pagamentos = new ArrayList<>();
@@ -51,6 +56,13 @@ public class Mapper {
         if (request.getFoto() != null) model.setFoto(request.getFoto().isBlank() ? null : request.getFoto());
         if (request.getSaida() != null) model.setSaida(request.getSaida() == 0 ? null : request.getSaida());
         if (request.getValorPrevisto() != null) model.setValorPrevisto(request.getValorPrevisto());
+        if (request.getCor() != null) model.setCor(vazioParaNull(request.getCor()));
+        if (request.getFileira() != null) model.setFileira(vazioParaNull(request.getFileira()));
+        if (request.getFicha() != null) model.setFicha(request.getFicha() == 0 ? null : request.getFicha());
+        if (request.getIsento() != null) {
+            model.setIsento(request.getIsento());
+            model.setMotivoIsencao(request.getIsento() ? request.getMotivoIsencao().trim() : null);
+        }
 
         if (request.getPagamentos() != null) {
             // Só reaproveita id/data de pagamentos que já pertencem a ESTE veículo;
@@ -96,7 +108,16 @@ public class Mapper {
         response.setValorPrevisto(model.getValorPrevisto());
         response.setFoto(model.getFoto());
         response.setSaida(model.getSaida());
+        response.setCor(model.getCor());
+        response.setFileira(model.getFileira());
+        response.setFicha(model.getFicha());
+        response.setIsento(Boolean.TRUE.equals(model.getIsento()));
+        response.setMotivoIsencao(model.getMotivoIsencao());
         return response;
+    }
+
+    private static String vazioParaNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     public static Pagamento toPagamentoEntity(PagamentoRequest request) {

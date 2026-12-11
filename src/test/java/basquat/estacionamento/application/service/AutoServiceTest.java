@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -85,7 +86,7 @@ class AutoServiceTest {
         assertThat(salvo).isNotNull();
         assertThat(salvo.getPlaca()).isEqualTo("XYZ9999");
         verify(autoRepository).save(any(Auto.class));
-        verify(eventoService).notificar();
+        verify(eventoService).notificar(eq("auto"), eq("salvo"), any());
     }
 
     @Test
@@ -142,6 +143,6 @@ class AutoServiceTest {
         service.remover("id-1");
 
         verify(pagamentoRepository).deleteByAutoId("id-1");
-        verify(eventoService).notificar();
+        verify(eventoService).notificar(eq("auto"), eq("removido"), eq(java.util.Map.of("id", "id-1")));
     }
 }

@@ -31,6 +31,12 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Compilar a tela (frontend)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
       - name: Preparar index.html com URL da API para o APK
         run: |
           API_URL="${{ github.event.inputs.api-base-url || 'https://estacionamento-uers.onrender.com/api' }}"

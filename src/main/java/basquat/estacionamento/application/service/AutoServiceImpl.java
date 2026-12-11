@@ -58,8 +58,9 @@ public class AutoServiceImpl implements AutoUseCase {
             throw new RegraNegocioException("A placa " + model.getPlaca() + " já está cadastrada.");
         }
         Auto salvo = autoRepository.save(model);
-        eventoService.notificar();
-        return Mapper.toResponse(salvo);
+        AutoResponse resposta = Mapper.toResponse(salvo);
+        eventoService.notificar("auto", "salvo", resposta);
+        return resposta;
     }
 
     @Transactional
@@ -75,8 +76,9 @@ public class AutoServiceImpl implements AutoUseCase {
 
         Mapper.updateEntity(model, request);
         Auto salvo = autoRepository.save(model);
-        eventoService.notificar();
-        return Mapper.toResponse(salvo);
+        AutoResponse resposta = Mapper.toResponse(salvo);
+        eventoService.notificar("auto", "salvo", resposta);
+        return resposta;
     }
 
     @Transactional
@@ -90,6 +92,6 @@ public class AutoServiceImpl implements AutoUseCase {
         if (removidos == 0) {
             throw new RecursoNaoEncontradoException("Automóvel não encontrado");
         }
-        eventoService.notificar();
+        eventoService.notificar("auto", "removido", java.util.Map.of("id", id));
     }
 }

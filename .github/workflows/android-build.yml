@@ -48,7 +48,7 @@ jobs:
           cp ./index.html.apk ../src/main/resources/static/index.html
 
       - name: Ícone do app
-        run: npx capacitor-assets generate --android --iconBackgroundColor '#17191D' --iconBackgroundColorDark '#17191D'
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#17191D' --iconBackgroundColorDark '#17191D' --splashBackgroundColor '#17191D' --splashBackgroundColorDark '#17191D'
 
       - name: Permissão de câmera no AndroidManifest
         run: |

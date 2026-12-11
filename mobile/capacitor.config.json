@@ -2,5 +2,12 @@
   "appId": "com.basquat.estacionamento",
   "appName": "STATIO",
   "webDir": "../src/main/resources/static",
-  "server": {}
+  "server": {},
+  "plugins": {
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#17191D",
+      "overlaysWebView": false
+    }
+  }
 }

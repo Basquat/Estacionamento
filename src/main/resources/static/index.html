@@ -1,55 +1,28 @@
 <!DOCTYPE html>
-<html lang="pt-br" class="scroll-smooth">
+<html lang="pt-BR" class="scroll-smooth">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <!-- Vazio na web. O workflow do APK preenche com https://.../api -->
   <meta name="api-base" content="" />
   <title>STATIO • Gestão de Estacionamentos</title>
+  <meta name="description" content="STATIO: controle de entrada, cobrança e saída de veículos do seu estacionamento." />
+  <meta property="og:title" content="STATIO • Gestão de Estacionamentos" />
+  <meta property="og:description" content="Controle de entrada, cobrança e saída de veículos." />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#17191D" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-  <meta name="theme-color" content="#17191D" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Aplica o tema salvo ANTES de pintar (evita o flash branco no modo escuro). -->
   <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui'] },
-          colors: {
-            blue: { 50:'#FFFBEB',100:'#FEF3C7',200:'#FDE68A',300:'#FCD34D',400:'#FBBF24',500:'#F59E0B',600:'#F59E0B',700:'#D97706',800:'#B45309',900:'#78350F',950:'#451A03' },
-            zinc: { 50:'#fafaf9',100:'#F7F6F3',200:'#e7e5e0',300:'#d3d1cb',400:'#a3a19b',500:'#75736e',600:'#55534f',700:'#3a3b3f',800:'#26282d',900:'#17191D',950:'#0f1114' }
-          },
-          boxShadow: {
-            'glow': '0 0 0 4px rgb(245 158 11 / 25%)',
-          },
-          keyframes: {
-            fadeIn: { '0%': { opacity: 0, transform:'translateY(8px)' }, '100%': { opacity: 1, transform:'translateY(0)'} },
-            pop: { '0%': { transform:'scale(0.95)', opacity:0 }, '100%': { transform:'scale(1)', opacity:1 }},
-            blink: { '0%,100%':{opacity:.4}, '50%':{opacity:1} },
-            slideUp: { '0%': { transform:'translateY(100%)' }, '100%': { transform:'translateY(0)' } }
-          },
-          animation: {
-            fadeIn: 'fadeIn .35s ease-out',
-            pop: 'pop .2s ease-out',
-            blink: 'blink 1.2s ease-in-out infinite',
-            slideUp: 'slideUp .25s ease-out'
-          }
-        }
-      }
-    }
+    try { var t = localStorage.getItem('theme');
+      if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+    } catch (e) {}
   </script>
-
-  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
-  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-
-  <meta name="color-scheme" content="light dark" />
   <style>
     ::-webkit-scrollbar{ width:10px; height:10px }
     ::-webkit-scrollbar-thumb{ background:rgba(100,100,100,.25); border-radius:999px }
@@ -66,19 +39,84 @@
        min-height acima é fallback pra navegador sem suporte a dvh. */
     .app-shell { min-height: 100vh; min-height: 100dvh; }
 
+    /* 16px só em campos de texto: evita o zoom automático do iOS ao focar.
+       (Em botões isso desfazia os text-xs/text-sm e quebrava o layout.) */
     @media (max-width: 640px){
-      button, a, input, select { font-size: 16px; }
+      input, select, textarea { font-size: 16px; }
     }
+
+    /* Tema por classe: faz selects, scrollbars e seletor de arquivo seguirem o app. */
+    html { color-scheme: light; background: #fafaf9; }
+    html.dark { color-scheme: dark; background: #0f1114; }
+    .no-scrollbar { scrollbar-width: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+
+    /* Tela de carregamento (CSS puro: aparece antes de Tailwind/React/Babel). */
+    #splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center;
+      background: #17191D; color: #F7F6F3; font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+      padding: env(safe-area-inset-top) 24px max(40px, env(safe-area-inset-bottom)); }
+    #splash .sp-c { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+    #splash img { width: 96px; height: 96px; border-radius: 22px; margin-bottom: 20px; box-shadow: 0 0 0 4px rgba(245,158,11,.25); }
+    #splash .sp-n { font-size: 32px; font-weight: 800; letter-spacing: .14em; margin-left: .14em; }
+    #splash .sp-t { font-size: 12px; letter-spacing: .22em; text-transform: uppercase; opacity: .6; margin-top: 8px; }
+    #splash .sp-b { width: 100%; max-width: 220px; text-align: center; }
+    #splash .sp-l { height: 4px; border-radius: 99px; background: rgba(247,246,243,.12); overflow: hidden; }
+    #splash .sp-l i { display: block; width: 40%; height: 100%; border-radius: 99px; background: #F59E0B; animation: spl 1.2s ease-in-out infinite; }
+    #splash .sp-s { font-size: 12px; opacity: .55; margin-top: 12px; }
+    @keyframes spl { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
   </style>
 </head>
-<body class="bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 selection:bg-blue-200 dark:selection:bg-blue-800/60">
+<body class="bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 selection:bg-brand-200 dark:selection:bg-brand-800/60">
 <!--
   Tudo (header, conteúdo e menu de baixo) é renderizado pelo React dentro de
   #root. O menu virou troca de ABA (uma tela por item), não mais âncora
   "#secao" — âncora não funcionava em WebView/alguns navegadores e, mesmo
   funcionando, dava a impressão de que o botão não fazia nada.
 -->
-<div id="root"></div>
+<div id="root">
+<div id="splash" role="status" aria-live="polite">
+  <div class="sp-c">
+    <img src="logo.png" alt="" width="96" height="96" />
+    <div class="sp-n">STATIO</div>
+    <div class="sp-t">Gestão de estacionamentos</div>
+  </div>
+  <div class="sp-b"><div class="sp-l"><i></i></div><div class="sp-s">Carregando…</div></div>
+</div>
+</div>
+
+<!-- Bibliotecas locais (versões fixas): o app abre sem depender de CDN, inclusive offline no APK. -->
+<script src="vendor/tailwind.js"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui'] },
+        colors: {
+          brand: { 50:'#FFFBEB',100:'#FEF3C7',200:'#FDE68A',300:'#FCD34D',400:'#FBBF24',500:'#F59E0B',600:'#F59E0B',700:'#B45309',800:'#92400E',900:'#78350F',950:'#451A03' },
+          zinc: { 50:'#fafaf9',100:'#F7F6F3',200:'#e7e5e0',300:'#d3d1cb',400:'#a3a19b',500:'#75736e',600:'#55534f',700:'#3a3b3f',800:'#26282d',900:'#17191D',950:'#0f1114' }
+        },
+        boxShadow: { 'glow': '0 0 0 4px rgb(245 158 11 / 25%)' },
+        keyframes: {
+          fadeIn: { '0%': { opacity: 0, transform:'translateY(8px)' }, '100%': { opacity: 1, transform:'translateY(0)'} },
+          pop: { '0%': { transform:'scale(0.95)', opacity:0 }, '100%': { transform:'scale(1)', opacity:1 }},
+          blink: { '0%,100%':{opacity:.4}, '50%':{opacity:1} },
+          slideUp: { '0%': { transform:'translateY(100%)' }, '100%': { transform:'translateY(0)' } }
+        },
+        animation: {
+          fadeIn: 'fadeIn .35s ease-out',
+          pop: 'pop .2s ease-out',
+          blink: 'blink 1.2s ease-in-out infinite',
+          slideUp: 'slideUp .25s ease-out'
+        }
+      }
+    }
+  }
+</script>
+<script src="vendor/lucide.js"></script>
+<script src="vendor/react.js"></script>
+<script src="vendor/react-dom.js"></script>
+<script src="vendor/babel.js"></script>
 
 <script type="text/babel">
   const { useState, useEffect, useMemo, useRef } = React;
@@ -107,7 +145,7 @@
     { id:'inicio',     label:'Início',     icon:'home' },
     { id:'relatorios', label:'Relatórios', icon:'pie-chart' },
     { id:'blacklist',  label:'Blacklist',  icon:'ban' },
-    { id:'config',     label:'Config',     icon:'settings' },
+    { id:'config',     label:'Ajustes',    icon:'settings' },
   ];
 
   // Estas abrem em tela própria; o resto fica na inicial.
@@ -147,6 +185,24 @@
   // soma dos pagamentos (o que o cliente entregou) - troco devolvido.
   function somaTroco(pagamentos){
     return (pagamentos || []).reduce((s, p) => s + (Number(p.trocoDinheiro) || 0) + (Number(p.trocoPix) || 0), 0);
+  }
+
+  // Placa: guardamos só letras/números em maiúsculas (ABC1234 / ABC1D23), assim
+  // "ABC-1234" e "abc1234" são a MESMA placa na checagem de duplicidade e blacklist.
+  function normPlaca(v){ return (v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function formatPlaca(v){
+    const n = normPlaca(v);
+    return /^[A-Z]{3}[0-9]{4}$/.test(n) ? n.slice(0,3) + '-' + n.slice(3) : n;
+  }
+  function digitarPlaca(v){ return v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 8); }
+
+  // Data curta (sem segundos) e tempo de permanência.
+  function fmtData(ms){ return new Date(ms).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' }); }
+  function fmtDuracao(ini, fim){
+    const min = Math.max(0, Math.floor(((fim || Date.now()) - ini) / 60000));
+    if(min < 60) return min + ' min';
+    const h = Math.floor(min / 60), m = min % 60;
+    return h + 'h' + (m ? ' ' + String(m).padStart(2, '0') + 'min' : '');
   }
 
   function round2(n){ return Math.round((Number(n) || 0) * 100) / 100; }
@@ -305,7 +361,7 @@
             </div>
           : <>
               <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-contain"/>
-              {!pronta && <div className="absolute inset-0 flex items-center justify-center text-white/70 text-sm gap-2"><Icon name="loader-circle" className="w-4 h-4 animate-spin" /> Abrindo câmera...</div>}
+              {!pronta && <div className="absolute inset-0 flex items-center justify-center text-white/70 text-sm gap-2"><Icon name="loader-circle" className="w-4 h-4 animate-spin" /> Abrindo câmera…</div>}
               {/* Moldura-guia para enquadrar a placa */}
               <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[78%] max-w-md aspect-[3/2] rounded-3xl border-2 border-white/50"></div>
 
@@ -374,7 +430,7 @@
     return (
             <div className="group p-3 sm:p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 shadow-sm hover:shadow-md transition animate-fadeIn">
               <div className="flex items-center gap-2 sm:gap-3">
-            <span className="inline-flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-blue-600/10 text-blue-700 dark:text-blue-300">
+            <span className="inline-flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-brand-600/10 text-brand-700 dark:text-brand-300">
               <Icon name={icon} className="w-5 h-5" />
             </span>
                 <div className="flex-1 min-w-0">
@@ -389,6 +445,43 @@
     )
   }
 
+  function RelatorioCard({icon, titulo, total, pago, dinheiro, pix, semMetodo, troco, pend, itens, destaque}){
+    const linha = (rotulo, valor, sub, cls='') => (
+      <li className={'flex justify-between gap-3 ' + cls}>
+        <span className={sub ? 'pl-4 text-zinc-500 dark:text-zinc-400' : ''}>{rotulo}</span>
+        <span className="font-semibold shrink-0">{valor}</span>
+      </li>
+    );
+    return (
+      <div className={'p-4 rounded-2xl border bg-white/70 dark:bg-zinc-900/40 ' + (destaque ? 'border-brand-500/60' : 'border-zinc-200 dark:border-zinc-800')}>
+        <h3 className="font-semibold mb-2 flex items-center gap-2"><Icon name={icon} className="w-5 h-5" />{titulo}</h3>
+        <ul className="text-sm grid grid-cols-1 gap-1">
+          {linha('Total no pátio (pago + pendente)', formatBRL(total))}
+          {linha('Arrecadado (pagos)', formatBRL(pago))}
+          {linha('Dinheiro', formatBRL(dinheiro), true)}
+          {linha('Pix', formatBRL(pix), true)}
+          {semMetodo > 0 && linha('Não informado', formatBRL(semMetodo), true)}
+          {troco > 0 && linha('Troco devolvido (já abatido)', formatBRL(troco), true, 'text-amber-700 dark:text-amber-300')}
+          {linha('Pendente', formatBRL(pend))}
+          {linha('Veículos', itens)}
+        </ul>
+      </div>
+    )
+  }
+
+  function Splash(){
+    return (
+      <div id="splash" role="status" aria-live="polite">
+        <div className="sp-c">
+          <img src="logo.png" alt="" width="96" height="96" />
+          <div className="sp-n">STATIO</div>
+          <div className="sp-t">Gestão de estacionamentos</div>
+        </div>
+        <div className="sp-b"><div className="sp-l"><i></i></div><div className="sp-s">Carregando…</div></div>
+      </div>
+    )
+  }
+
   function Tabs({tab, setTab}){
     const tabs = [
       {id:'todos', label:'Todos', icon:'list'},
@@ -397,14 +490,14 @@
       {id:'sairam', label:'Saíram', icon:'log-out'},
     ];
     return (
-            <div className="flex w-full min-w-0 overflow-x-auto gap-2 pb-1">
+            <div className="flex w-full min-w-0 overflow-x-auto no-scrollbar gap-2 pb-1">
               {tabs.map(t => (
                       <button key={t.id}
                               onClick={() => setTab(t.id)}
                               className={
                                       'shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl border transition ' +
                                       (tab===t.id
-                                              ? 'bg-blue-600 text-white border-blue-600 shadow-glow'
+                                              ? 'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow'
                                               : 'bg-white/70 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')
                               }>
                         <Icon name={t.icon} className="w-4 h-4" />
@@ -422,14 +515,14 @@
       {id:'pendentes', label:'Pendentes', icon:'clock'},
     ];
     return (
-            <div className="flex w-full min-w-0 overflow-x-auto gap-2 pb-1">
+            <div className="flex w-full min-w-0 overflow-x-auto no-scrollbar gap-2 pb-1">
               {filters.map(f => (
                       <button key={f.id}
                               onClick={() => setPaymentFilter(f.id)}
                               className={
                                       'shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl border transition ' +
                                       (paymentFilter===f.id
-                                              ? 'bg-blue-600 text-white border-blue-600 shadow-glow'
+                                              ? 'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow'
                                               : 'bg-white/70 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')
                               }>
                         <Icon name={f.icon} className="w-4 h-4" />
@@ -474,7 +567,7 @@
       patchLinha(id, l => ({ ...l, trocos: l.trocos.filter(t => t.id !== tid) }));
     }
 
-    const inputCls = "w-full min-w-0 px-2 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm outline-none focus:ring-4 focus:ring-blue-500/20";
+    const inputCls = "w-full min-w-0 px-2 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm outline-none focus:ring-4 focus:ring-brand-500/20";
     const trocoInputCls = "w-full min-w-0 px-2 py-2 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-white dark:bg-zinc-900 text-sm outline-none focus:ring-4 focus:ring-amber-500/20";
 
     return (
@@ -497,8 +590,8 @@
                                      className={inputCls}/>
                             </label>
                           </div>
-                          <button type="button" onClick={()=>removeLinha(l.id)} title="Remover"
-                                  className="shrink-0 p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600">
+                          <button type="button" onClick={()=>removeLinha(l.id)} title="Remover" aria-label="Remover"
+                                  className="shrink-0 p-3 sm:p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600">
                             <Icon name="x" className="w-4 h-4" />
                           </button>
                         </div>
@@ -517,8 +610,8 @@
                                   <input type="number" step="0.01" min="0" placeholder="0,00" value={t.valor}
                                          onChange={e=>updateTroco(l.id,t.id,'valor', e.target.value.replace(',','.'))}
                                          className={trocoInputCls + " flex-1"}/>
-                                  <button type="button" onClick={()=>removeTroco(l.id,t.id)} title="Remover troco"
-                                          className="shrink-0 p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600">
+                                  <button type="button" onClick={()=>removeTroco(l.id,t.id)} title="Remover troco" aria-label="Remover troco"
+                                          className="shrink-0 p-3 sm:p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600">
                                     <Icon name="x" className="w-4 h-4" />
                                   </button>
                                 </div>
@@ -533,7 +626,7 @@
               ))}
               <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
                 <button type="button" onClick={addLinha}
-                        className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline">
+                        className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 dark:text-brand-400 hover:underline">
                   <Icon name="plus" className="w-3.5 h-3.5" /> Adicionar forma de pagamento
                 </button>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -574,7 +667,7 @@
 
     async function handleSubmit(e){
       e.preventDefault();
-      if(!placa.trim() || saving) return;
+      if(!normPlaca(placa) || saving) return;
 
       let pagamentosFinal = [];
       let valorEnvio = Number(valor) || 0;
@@ -590,7 +683,7 @@
 
       const novo = {
         id: uuid(),
-        placa: placa.trim().toUpperCase(),
+        placa: normPlaca(placa),
         tipo,
         valor: valorEnvio,
         valorPrevisto,
@@ -617,31 +710,31 @@
             <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 min-w-0 p-3 sm:p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 animate-fadeIn">
               <div className="grid grid-cols-1 gap-3 min-w-0 sm:grid-cols-2 md:grid-cols-12 md:items-end">
                 <div className="md:col-span-3">
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
-                  <input value={placa} onChange={e=>setPlaca(e.target.value)} placeholder="ABC-1234"
-                         className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-blue-500/20"/>
+                  <label htmlFor="add-placa" className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
+                  <input id="add-placa" value={placa} onChange={e=>setPlaca(digitarPlaca(e.target.value))} placeholder="ABC1D23" maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                         className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 uppercase tracking-wide outline-none focus:ring-4 focus:ring-brand-500/20"/>
                 </div>
-                <div>
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400">Tipo</label>
-                  <select value={tipo} onChange={e=>setTipo(e.target.value)}
-                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-blue-500/20">
+                <div className="md:col-span-2">
+                  <label htmlFor="add-tipo" className="text-xs text-zinc-500 dark:text-zinc-400">Tipo</label>
+                  <select id="add-tipo" value={tipo} onChange={e=>setTipo(e.target.value)}
+                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20">
                     <option value="carro">Carro</option>
                     <option value="moto">Moto</option>
                   </select>
                 </div>
                 <div className="md:col-span-2">
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400">Valor (R$)</label>
-                  <input value={valor} onChange={e=>setValor(e.target.value.replace(',','.'))} type="number" step="0.01" min="0" placeholder="0,00"
-                         className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-blue-500/20"/>
+                  <label htmlFor="add-valor" className="text-xs text-zinc-500 dark:text-zinc-400">Valor previsto (R$)</label>
+                  <input id="add-valor" inputMode="decimal" value={valor} onChange={e=>setValor(e.target.value.replace(',','.'))} type="number" step="0.01" min="0" placeholder="0,00"
+                         className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
                 </div>
-                <div className="flex items-center gap-2 sm:col-span-2 md:col-span-2">
-                  <input id="pago" type="checkbox" checked={pago} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-blue-600"/>
-                  <label htmlFor="pago" className="text-sm">Já pago na entrada</label>
+                <div className="flex items-center gap-2 sm:col-span-2 md:col-span-3">
+                  <input id="pago" type="checkbox" checked={pago} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-brand-600 accent-amber-500"/>
+                  <label htmlFor="pago" className="text-sm">Pagamento recebido</label>
                 </div>
-                <div className="sm:col-span-2 md:col-span-1 flex justify-end">
-                  <button disabled={saving} className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white hover:brightness-110 active:scale-95 transition disabled:opacity-50">
+                <div className="sm:col-span-2 md:col-span-2 flex justify-end">
+                  <button disabled={saving} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110 active:scale-95 transition disabled:opacity-50">
                     <Icon name="plus" className="w-4 h-4" />
-                    {saving ? 'Salvando...' : 'Adicionar'}
+                    {saving ? 'Salvando…' : 'Adicionar'}
                   </button>
                 </div>
               </div>
@@ -662,6 +755,7 @@
     const [tempPagamentos, setTempPagamentos] = useState([]);
     const [saving, setSaving] = useState(false);
     const snapshot = useRef('');
+    const dialogRef = useRef(null);
     const [tempFoto, setTempFoto] = useState(item.foto || null);
     const [erroFoto, setErroFoto] = useState('');
     const [verFoto, setVerFoto] = useState(false);
@@ -727,6 +821,9 @@
       };
     });
 
+    // Leva o foco para o popup ao abrir (leitor de tela e teclado).
+    useEffect(()=>{ if(editing) dialogRef.current?.focus({ preventScroll: true }); }, [editing]);
+
     function togglePago(checked){
       setTempPago(checked);
       if(checked && tempPagamentos.length === 0){
@@ -739,6 +836,7 @@
 
     async function salvar(){
       if(saving) return;
+      if(!normPlaca(tempPlaca)){ alert('Informe a placa.'); return; }
       const valorNum = Number(tempValor) || 0;
       let pagamentosFinal = [];
       let valorEnvio = valorNum;
@@ -754,7 +852,7 @@
       setSaving(true);
       try{
         await onUpdate(item.id, {
-          placa: (tempPlaca || '').trim().toUpperCase(),
+          placa: normPlaca(tempPlaca),
           tipo: tempTipo,
           valor: valorEnvio,
           valorPrevisto,
@@ -768,14 +866,14 @@
       }
     }
 
-    const fieldCls = "w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-blue-500/20";
+    const fieldCls = "w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20";
 
     return (
             <div className="p-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 hover:shadow-sm transition animate-fadeIn">
               <div className="flex items-center gap-3">
             {item.foto ? (
-              <button type="button" onClick={()=>setVerFoto(true)} title="Ver foto" className="w-10 h-10 shrink-0 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800">
-                <img src={item.foto} alt={'Foto de ' + item.placa} className="w-full h-full object-cover"/>
+              <button type="button" onClick={()=>setVerFoto(true)} title="Ver foto" aria-label="Ver foto" className="w-10 h-10 shrink-0 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800">
+                <img src={item.foto} alt={'Foto de ' + formatPlaca(item.placa)} className="w-full h-full object-cover"/>
               </button>
             ) : (
             <span className={'inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-xl '+(item.tipo==='carro' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300' : 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-300')}>
@@ -783,8 +881,8 @@
             </span>
             )}
                 <div className="flex-1 min-w-0">
-                  <div className="font-semibold tracking-wide">{item.placa}</div>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400">{new Date(item.entrada).toLocaleString('pt-BR')}</div>
+                  <div className="font-semibold tracking-wide">{formatPlaca(item.placa)}</div>
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400">{fmtData(item.entrada)} · {item.saida ? 'ficou ' + fmtDuracao(item.entrada, item.saida) : 'há ' + fmtDuracao(item.entrada)}</div>
                 </div>
                 <button type="button" onClick={()=>onUpdate(item.id, { saida: item.saida ? 0 : Date.now() })}
                         title={item.saida ? 'Voltar ao pátio' : 'Marcar que saiu'}
@@ -811,11 +909,11 @@
                 <div className="flex items-center gap-3 shrink-0 ml-auto">
                   <div className="text-lg font-semibold">{formatBRL(item.valor)}</div>
                   <div className="flex items-center gap-1">
-                    <button onClick={abrirEditor} title={item.pago ? 'Editar veículo / pagamento' : 'Confirmar pagamento / editar'}
+                    <button onClick={abrirEditor} title={item.pago ? 'Editar veículo / pagamento' : 'Confirmar pagamento / editar'} aria-label={item.pago ? 'Editar veículo ou pagamento' : 'Confirmar pagamento ou editar'}
                             className="p-2.5 sm:p-2 rounded-xl transition hover:bg-zinc-100 dark:hover:bg-zinc-800">
                       <Icon name={item.pago ? 'pencil' : 'badge-check'} className="w-5 h-5" />
                     </button>
-                    <button onClick={()=>onDelete(item.id)} title="Remover" className="p-2.5 sm:p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
+                    <button onClick={()=>onDelete(item.id)} title="Remover" aria-label="Remover" className="p-2.5 sm:p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
                   </div>
                 </div>
               </div>
@@ -824,14 +922,14 @@
                       // Popup: modal centralizado no desktop, "gaveta" que sobe de baixo no celular.
                       <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50"
                            onMouseDown={e=>{ if(e.target === e.currentTarget) tentarFechar(); }}>
-                        <div role="dialog" aria-modal="true" aria-label={'Pagamento ' + item.placa}
-                             className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 animate-slideUp sm:animate-pop">
+                        <div role="dialog" aria-modal="true" aria-label={'Pagamento ' + formatPlaca(item.placa)} ref={dialogRef} tabIndex={-1}
+                             className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto outline-none bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 animate-slideUp sm:animate-pop">
                           <div className="flex items-start justify-between gap-3 mb-3">
                             <div className="min-w-0">
-                              <div className="font-semibold tracking-wide text-lg">{item.placa}</div>
-                              <div className="text-xs text-zinc-500 dark:text-zinc-400">Entrada {new Date(item.entrada).toLocaleString('pt-BR')}</div>
+                              <div className="font-semibold tracking-wide text-lg">{formatPlaca(item.placa)}</div>
+                              <div className="text-xs text-zinc-500 dark:text-zinc-400">Entrada {fmtData(item.entrada)}</div>
                             </div>
-                            <button type="button" onClick={tentarFechar} title="Fechar (Esc)"
+                            <button type="button" onClick={tentarFechar} title="Fechar (Esc)" aria-label="Fechar (Esc)"
                                     className="shrink-0 p-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800">
                               <Icon name="x" className="w-5 h-5" />
                             </button>
@@ -840,19 +938,19 @@
                           <div className="grid grid-cols-1 gap-3">
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                               <div>
-                                <label className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
-                                <input value={tempPlaca} onChange={e=>setTempPlaca(e.target.value)} className={fieldCls}/>
+                                <label htmlFor={'ed-placa-'+item.id} className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
+                                <input id={'ed-placa-'+item.id} value={tempPlaca} onChange={e=>setTempPlaca(digitarPlaca(e.target.value))} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} className={fieldCls + ' uppercase tracking-wide'}/>
                               </div>
                               <div>
-                                <label className="text-xs text-zinc-500 dark:text-zinc-400">Tipo</label>
-                                <select value={tempTipo} onChange={e=>setTempTipo(e.target.value)} className={fieldCls}>
+                                <label htmlFor={'ed-tipo-'+item.id} className="text-xs text-zinc-500 dark:text-zinc-400">Tipo</label>
+                                <select id={'ed-tipo-'+item.id} value={tempTipo} onChange={e=>setTempTipo(e.target.value)} className={fieldCls}>
                                   <option value="carro">Carro</option>
                                   <option value="moto">Moto</option>
                                 </select>
                               </div>
                               <div>
-                                <label className="text-xs text-zinc-500 dark:text-zinc-400">Valor previsto (R$)</label>
-                                <input type="number" step="0.01" min="0" value={tempValor}
+                                <label htmlFor={'ed-valor-'+item.id} className="text-xs text-zinc-500 dark:text-zinc-400">Valor previsto (R$)</label>
+                                <input id={'ed-valor-'+item.id} inputMode="decimal" type="number" step="0.01" min="0" value={tempValor}
                                        onChange={e=>setTempValor(e.target.value.replace(',','.'))} className={fieldCls}/>
                               </div>
                             </div>
@@ -874,18 +972,18 @@
                             </div>
 
                             <label className="flex items-center gap-2 text-sm">
-                              <input type="checkbox" checked={tempPago} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-blue-600"/>
-                              Pagamento confirmado
+                              <input type="checkbox" checked={tempPago} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-brand-600 accent-amber-500"/>
+                              Pagamento recebido
                             </label>
 
                             {tempPago && (
                                     <PaymentSplitEditor valorPrevisto={Number(tempValor)||0} pagamentos={tempPagamentos} setPagamentos={setTempPagamentos} />
                             )}
 
-                            <div className="flex items-center justify-end gap-2 flex-wrap pt-1">
+                            <div className="sticky bottom-0 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 px-4 sm:px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2 flex-wrap">
                               <button type="button" onClick={tentarFechar} className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800">Cancelar</button>
-                              <button type="button" onClick={salvar} disabled={saving} className="px-4 py-2 rounded-xl bg-emerald-600 text-white hover:brightness-110 disabled:opacity-50">
-                                {saving ? 'Salvando...' : 'Salvar'}
+                              <button type="button" onClick={salvar} disabled={saving} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold hover:brightness-110 disabled:opacity-50">
+                                {saving ? 'Salvando…' : 'Salvar'}
                               </button>
                             </div>
                           </div>
@@ -900,7 +998,7 @@
 
               {verFoto && item.foto && (
                 <div onClick={()=>setVerFoto(false)} className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 animate-fadeIn">
-                  <img src={item.foto} alt={'Foto de ' + item.placa} className="max-w-full max-h-full rounded-xl object-contain"/>
+                  <img src={item.foto} alt={'Foto de ' + formatPlaca(item.placa)} className="max-w-full max-h-full rounded-xl object-contain"/>
                 </div>
               )}
             </div>
@@ -908,20 +1006,21 @@
   }
 
   function List({items, search, tab, paymentFilter, ...handlers}){
+    const busca = normPlaca(search);
     const filtered = items.filter(it =>
             (tab==='sairam' ? !!it.saida : (!it.saida && (tab==='todos' || it.tipo===tab))) &&
-            it.placa.toLowerCase().includes(search.toLowerCase()) &&
+            normPlaca(it.placa).includes(busca) &&
             (paymentFilter==='todos' ||
                     (paymentFilter==='pagos' && it.pago) ||
                     (paymentFilter==='pendentes' && !it.pago))
     );
 
     return (
-            <div className="grid grid-cols-1 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {filtered.length === 0 && (
-                      <div className="p-6 text-center rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/40 animate-fadeIn">
+                      <div className="lg:col-span-2 p-6 text-center rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/40 animate-fadeIn">
                         <div className="mx-auto w-10 h-10 rounded-full bg-zinc-200 dark:bg-zinc-800 mb-2 flex items-center justify-center"><Icon name="search-x" className="w-5 h-5" /></div>
-                        <p className="text-sm text-zinc-500 dark:text-zinc-400">Nada por aqui… tente outra placa, ou adicione um veículo.</p>
+                        <p className="text-sm text-zinc-500 dark:text-zinc-400">Nenhum veículo encontrado. Tente outra placa ou adicione um veículo.</p>
                       </div>
               )}
               {filtered.map(item => (
@@ -953,12 +1052,12 @@
 
     async function handleSubmit(e){
       e.preventDefault();
-      if(!placa.trim() || saving) return;
+      if(!normPlaca(placa) || saving) return;
       setSaving(true);
       try{
         await onAdd({
           id: uuid(),
-          placa: placa.trim().toUpperCase(),
+          placa: normPlaca(placa),
           motivo: motivo.trim(),
           foto,
           criadoEm: Date.now(),
@@ -974,13 +1073,13 @@
             <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 min-w-0 p-3 sm:p-4 rounded-2xl border border-red-200 dark:border-red-900/40 bg-white/70 dark:bg-zinc-900/40 animate-fadeIn">
               <div className="grid grid-cols-1 gap-3 min-w-0 sm:grid-cols-2 md:grid-cols-12 md:items-end">
                 <div className="md:col-span-3">
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
-                  <input value={placa} onChange={e=>setPlaca(e.target.value)} placeholder="ABC-1234"
-                         className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-red-500/20"/>
+                  <label htmlFor="bl-placa" className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
+                  <input id="bl-placa" value={placa} onChange={e=>setPlaca(digitarPlaca(e.target.value))} placeholder="ABC1D23" maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                         className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 uppercase tracking-wide outline-none focus:ring-4 focus:ring-red-500/20"/>
                 </div>
-                <div className="md:col-span-5">
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400">Motivo (opcional)</label>
-                  <input value={motivo} onChange={e=>setMotivo(e.target.value)} placeholder="Saiu sem pagar R$ 25..."
+                <div className="md:col-span-4">
+                  <label htmlFor="bl-motivo" className="text-xs text-zinc-500 dark:text-zinc-400">Motivo (opcional)</label>
+                  <input id="bl-motivo" value={motivo} onChange={e=>setMotivo(e.target.value)} placeholder="Ex.: saiu sem pagar R$ 25"
                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-red-500/20"/>
                 </div>
                 <div className="md:col-span-3 min-w-0">
@@ -995,10 +1094,10 @@
                     <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFoto}/>
                   </label>
                 </div>
-                <div className="md:col-span-1 flex justify-end">
-                  <button disabled={saving} className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-600 text-white hover:brightness-110 active:scale-95 transition disabled:opacity-50">
+                <div className="md:col-span-2 flex justify-end">
+                  <button disabled={saving} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-600 text-white hover:brightness-110 active:scale-95 transition disabled:opacity-50">
                     <Icon name="ban" className="w-4 h-4" />
-                    {saving ? 'Salvando...' : 'Adicionar'}
+                    {saving ? 'Salvando…' : 'Adicionar'}
                   </button>
                 </div>
               </div>
@@ -1017,18 +1116,18 @@
     return (
             <div className="p-3 rounded-2xl border border-red-200/60 dark:border-red-900/40 bg-white/70 dark:bg-zinc-900/40 hover:shadow-sm transition animate-fadeIn flex items-center gap-3">
               {item.foto ? (
-                      <img src={item.foto} alt={'Foto de ' + item.placa} className="w-14 h-14 rounded-xl object-cover shrink-0 border border-zinc-200 dark:border-zinc-800"/>
+                      <img src={item.foto} alt={'Foto de ' + formatPlaca(item.placa)} className="w-14 h-14 rounded-xl object-cover shrink-0 border border-zinc-200 dark:border-zinc-800"/>
               ) : (
                       <span className="w-14 h-14 shrink-0 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center">
                         <Icon name="camera-off" className="w-5 h-5" />
                       </span>
               )}
               <div className="flex-1 min-w-0">
-                <div className="font-semibold tracking-wide">{item.placa}</div>
-                {item.motivo && <div className="text-sm text-zinc-600 dark:text-zinc-300 truncate">{item.motivo}</div>}
-                <div className="text-xs text-zinc-500 dark:text-zinc-400">{new Date(item.criadoEm).toLocaleString('pt-BR')}</div>
+                <div className="font-semibold tracking-wide">{formatPlaca(item.placa)}</div>
+                {item.motivo && <div className="text-sm text-zinc-600 dark:text-zinc-300 break-words">{item.motivo}</div>}
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{fmtData(item.criadoEm)}</div>
               </div>
-              <button onClick={()=>onDelete(item.id)} title="Remover da blacklist"
+              <button onClick={()=>onDelete(item.id)} title="Remover da blacklist" aria-label="Remover da blacklist"
                       className="shrink-0 p-2.5 sm:p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
             </div>
     )
@@ -1036,9 +1135,9 @@
 
   function BlacklistList({blacklist, onDelete}){
     return (
-            <div className="grid grid-cols-1 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {blacklist.length === 0 && (
-                      <div className="p-6 text-center rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/40 animate-fadeIn">
+                      <div className="lg:col-span-2 p-6 text-center rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/40 animate-fadeIn">
                         <div className="mx-auto w-10 h-10 rounded-full bg-zinc-200 dark:bg-zinc-800 mb-2 flex items-center justify-center"><Icon name="shield-check" className="w-5 h-5" /></div>
                         <p className="text-sm text-zinc-500 dark:text-zinc-400">Nenhum veículo na blacklist.</p>
                       </div>
@@ -1054,7 +1153,7 @@
 
   function Header({navId, irPara, theme, setTheme}){
     return (
-            <header className="sticky top-0 z-40 backdrop-blur supports-[backdrop-filter]:bg-white/70 dark:supports-[backdrop-filter]:bg-zinc-900/60 border-b border-zinc-200/60 dark:border-zinc-800">
+            <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-white/70 dark:supports-[backdrop-filter]:bg-zinc-900/60 border-b border-zinc-200/60 dark:border-zinc-800">
               <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
                 <button onClick={()=>irPara('inicio')} className="flex items-center gap-2 font-extrabold tracking-tight text-lg sm:text-xl hover:opacity-80 transition shrink-0">
                   <img src="logo.png" alt="STATIO" className="w-8 h-8 rounded-lg shadow-glow animate-pop" />
@@ -1065,14 +1164,14 @@
                   {ABAS.map(a => (
                           <button key={a.id} onClick={()=>irPara(a.id)}
                                   className={'px-3 py-1.5 rounded-xl transition '+(navId===a.id
-                                          ? 'bg-blue-600 text-white'
+                                          ? 'bg-brand-600 text-zinc-900 font-semibold'
                                           : 'hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
                             {a.label}
                           </button>
                   ))}
                 </nav>
 
-                <button onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Alternar tema"
+                <button onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Alternar tema" aria-label="Alternar tema"
                         className="ml-auto md:ml-2 shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition text-sm">
                   <Icon name={theme==='dark' ? 'moon' : 'sun'} className="w-4 h-4" />
                   <span className="hidden sm:inline">Tema</span>
@@ -1084,12 +1183,12 @@
 
   function BottomNav({navId, irPara}){
     return (
-            <footer className="sticky bottom-0 z-40 md:hidden backdrop-blur supports-[backdrop-filter]:bg-white/80 dark:supports-[backdrop-filter]:bg-zinc-900/80 border-t border-zinc-200/60 dark:border-zinc-800">
+            <footer className="sticky bottom-0 z-40 md:hidden pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-white/80 dark:supports-[backdrop-filter]:bg-zinc-900/80 border-t border-zinc-200/60 dark:border-zinc-800">
               <div className="max-w-6xl mx-auto px-1 py-1 flex items-stretch">
                 {ABAS.map(a => (
                         <button key={a.id} onClick={()=>irPara(a.id)}
                                 className={'flex-1 min-w-0 flex flex-col items-center gap-0.5 px-0.5 py-2 rounded-xl active:scale-95 transition '+(navId===a.id
-                                        ? 'text-blue-600 dark:text-blue-400 font-semibold'
+                                        ? 'text-brand-700 dark:text-brand-400 font-semibold'
                                         : 'text-zinc-500 dark:text-zinc-400')}>
                           <Icon name={a.icon} className="w-5 h-5" />
                           <span className="text-[10px] leading-tight truncate w-full text-center">{a.label}</span>
@@ -1110,8 +1209,8 @@
                     <div className="text-sm text-zinc-500 dark:text-zinc-400">Claro ou escuro</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button onClick={()=>setTheme('light')} className={'px-3 py-1.5 rounded-xl border '+(theme==='light'?'bg-blue-600 text-white border-blue-600 shadow-glow':'border-zinc-200 dark:border-zinc-800')}>Claro</button>
-                    <button onClick={()=>setTheme('dark')} className={'px-3 py-1.5 rounded-xl border '+(theme==='dark'?'bg-blue-600 text-white border-blue-600 shadow-glow':'border-zinc-200 dark:border-zinc-800')}>Escuro</button>
+                    <button onClick={()=>setTheme('light')} className={'px-3 py-1.5 rounded-xl border '+(theme==='light'?'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow':'border-zinc-200 dark:border-zinc-800')}>Claro</button>
+                    <button onClick={()=>setTheme('dark')} className={'px-3 py-1.5 rounded-xl border '+(theme==='dark'?'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow':'border-zinc-200 dark:border-zinc-800')}>Escuro</button>
                   </div>
                 </div>
               </div>
@@ -1120,7 +1219,7 @@
                 <div className="flex items-center justify-between flex-wrap gap-3">
                   <div>
                     <div className="font-semibold">Dados</div>
-                    <div className="text-sm text-zinc-500 dark:text-zinc-400">Backup (exporta o que está carregado) e restauração via API</div>
+                    <div className="text-sm text-zinc-500 dark:text-zinc-400">Salve uma cópia dos veículos em um arquivo ou restaure a partir dele</div>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <button onClick={()=>{
@@ -1129,29 +1228,34 @@
                       const a = Object.assign(document.createElement('a'), { href:url, download:'backup_statio.json' });
                       a.click(); URL.revokeObjectURL(url);
                     }}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white hover:brightness-110">Exportar</button>
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold hover:brightness-110">Salvar cópia</button>
                     <label className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 cursor-pointer">
-                      Importar
+                      Restaurar cópia
                       <input type="file" accept="application/json" className="hidden" onChange={e=>{
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if(!file) return;
                         const reader = new FileReader();
                         reader.onload = async () => {
                           try{
                             const raw = JSON.parse(reader.result);
                             const data = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : null);
-                            if(!data){ alert('Arquivo inválido'); return; }
+                            if(!data){ alert('Arquivo inválido.'); return; }
                             const itensMigrados = data.map(migrateItem);
+                            let ok = 0;
                             for(const item of itensMigrados){
-                              await fetch(API_BASE + '/Add', {
+                              const r = await fetch(API_BASE + '/Add', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(item)
+                                body: JSON.stringify({ ...item, placa: normPlaca(item.placa) })
                               });
+                              if(r.ok) ok++;
                             }
                             await loadItems();
+                            alert('Restauração concluída: ' + ok + ' de ' + itensMigrados.length + ' veículos.'
+                                  + (ok < itensMigrados.length ? '\nOs demais já existiam ou foram recusados.' : ''));
                           }
-                          catch{ alert('Falha ao importar'); }
+                          catch{ alert('Falha ao restaurar a cópia.'); }
                         };
                         reader.readAsText(file);
                       }}/>
@@ -1203,7 +1307,7 @@
     const [theme, setTheme] = useTheme();
     const [items, setItems] = useState([]);
     const [blacklist, setBlacklist] = useState([]);
-    // `loading` só é usado na primeira carga (tela cheia de "Carregando...").
+    // `loading` só é usado na primeira carga (tela cheia de "Carregando…").
     // As atualizações em segundo plano (silent) NÃO mexem em `loading`: nunca
     // desmontam a tela, então o que o usuário digita não some.
   const [loading, setLoading] = useState(true);
@@ -1347,23 +1451,23 @@
     // Devolve true só quando o veículo realmente entrou — o formulário só
     // limpa os campos nesse caso (antes limpava até quando dava erro).
     async function addItem(novo){
-      const placaNova = (novo.placa || '').trim().toUpperCase();
-      if(items.some(i => ((i.placa||'').trim().toUpperCase() === placaNova))){
-        alert('A placa ' + placaNova + ' já está cadastrada.');
+      const placaNova = normPlaca(novo.placa);
+      if(items.some(i => normPlaca(i.placa) === placaNova)){
+        alert('A placa ' + formatPlaca(placaNova) + ' já está cadastrada.');
         return false;
       }
 
       // A blacklist NÃO bloqueia a entrada: o veículo pode voltar a usar o
       // estacionamento. Só avisa o operador do que aconteceu antes, com data,
       // e pede confirmação.
-      const ocorrencias = blacklist.filter(b => (b.placa||'').trim().toUpperCase() === placaNova);
+      const ocorrencias = blacklist.filter(b => normPlaca(b.placa) === placaNova);
       if(ocorrencias.length > 0){
         const historico = ocorrencias
-                .map(b => '• ' + new Date(b.criadoEm).toLocaleString('pt-BR')
+                .map(b => '• ' + fmtData(b.criadoEm)
                         + (b.motivo ? ' — ' + b.motivo : ' — (sem motivo registrado)'))
                 .join('\n');
         const confirmado = confirm(
-                'ATENÇÃO: a placa ' + placaNova + ' está na BLACKLIST.\n\n'
+                'ATENÇÃO: a placa ' + formatPlaca(placaNova) + ' está na BLACKLIST.\n\n'
                 + historico
                 + '\n\nDeseja cadastrar este veículo mesmo assim?'
         );
@@ -1393,10 +1497,10 @@
     async function updateItem(id, patch){
       const item = items.find(i => i.id === id);
       if (!item) return;
-      const placaNova = (patch.placa || '').trim().toUpperCase();
-      if (placaNova && placaNova !== (item.placa||'').trim().toUpperCase()
-              && items.some(i => i.id !== id && (i.placa||'').trim().toUpperCase() === placaNova)){
-        alert('A placa ' + placaNova + ' já está cadastrada.');
+      const placaNova = normPlaca(patch.placa);
+      if (placaNova && placaNova !== normPlaca(item.placa)
+              && items.some(i => i.id !== id && normPlaca(i.placa) === placaNova)){
+        alert('A placa ' + formatPlaca(placaNova) + ' já está cadastrada.');
         return;
       }
       const updated = { ...item, ...patch };
@@ -1421,6 +1525,8 @@
     }
 
     async function removeItem(id){
+      const alvo = items.find(i => i.id === id);
+      if(alvo && !confirm('Remover o veículo ' + formatPlaca(alvo.placa) + '?')) return;
       // Otimista: some da tela imediatamente; se o servidor recusar, volta.
       const anterior = items;
       marcarAcaoLocal();
@@ -1435,7 +1541,7 @@
     }
 
     async function clearAll(){
-      if(!confirm('Tem certeza que deseja limpar tudo?')) return;
+      if(!confirm('Apagar TODOS os veículos? Esta ação não pode ser desfeita.')) return;
       const anterior = items;
       anterior.forEach(marcarAcaoLocal);
       setItems([]);
@@ -1474,6 +1580,8 @@
     }
 
     async function removeBlacklistEntry(id){
+      const alvo = blacklist.find(i => i.id === id);
+      if(alvo && !confirm('Remover ' + formatPlaca(alvo.placa) + ' da blacklist?')) return;
       const anterior = blacklist;
       marcarAcaoLocal();
       setBlacklist(prev => prev.filter(i => i.id !== id));
@@ -1538,6 +1646,9 @@
     const trocoEmDinheiro = pagsPagos.reduce((s,p) => s + (Number(p.trocoDinheiro)||0), 0);
     const trocoEmPix = pagsPagos.reduce((s,p) => s + (Number(p.trocoPix)||0), 0);
 
+    // Primeira carga: mesma tela do HTML (logo + nome + barra embaixo).
+    if(loading) return <Splash />;
+
     return (
             <div className="app-shell flex flex-col">
               <Header navId={navId} irPara={irPara} theme={theme} setTheme={setTheme} />
@@ -1545,14 +1656,7 @@
               {/* pb-24 no mobile: espaço para o menu fixo de baixo não cobrir
                   o último item quando a tela é curta. */}
               <main className="flex-1 max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-8">
-              {loading && (
-                      <div className="flex items-center justify-center py-24 gap-2 text-zinc-500 dark:text-zinc-400">
-                        <Icon name="loader-circle" className="w-5 h-5 animate-spin" />
-                        Carregando...
-                      </div>
-              )}
-
-              {!loading && aba === 'inicio' && (
+              {aba === 'inicio' && (
               <div className="grid grid-cols-1 gap-8">
               <Section id="inicio" title="Resumo" subtitle="Visão geral rápida do caixa e movimentação">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
@@ -1590,8 +1694,8 @@
                     <div className="hidden sm:block flex-1"></div>
                     <div className="relative min-w-0">
                       <Icon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar placa..."
-                             className="w-full min-w-0 sm:w-64 pl-9 pr-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-blue-500/20"/>
+                      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar placa…" aria-label="Buscar placa"
+                             className="w-full min-w-0 sm:w-64 pl-9 pr-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
                     </div>
                   </div>
 
@@ -1603,54 +1707,28 @@
               </div>
               )}
 
-              {!loading && aba === 'config' && (
-              <Section id="config" title="Configurações" subtitle="Tema, backup e mais">
+              {aba === 'config' && (
+              <Section id="config" title="Ajustes" subtitle="Aparência e cópia de segurança dos dados">
                 <ConfigPainel theme={theme} setTheme={setTheme} items={items} loadItems={loadItems} clearAll={clearAll} />
               </Section>
               )}
 
-              {!loading && aba === 'relatorios' && (
+              {aba === 'relatorios' && (
               <Section id="relatorios" title="Relatórios" subtitle="Totais por tipo, status e método de pagamento">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40">
-                    <h3 className="font-semibold mb-2 flex items-center gap-2"><Icon name="car" className="w-5 h-5" />Carros</h3>
-                    <ul className="text-sm grid grid-cols-1 gap-1">
-                      <li className="flex justify-between"><span>Total no pátio (pago + pendente)</span><span className="font-semibold">{formatBRL(totalCarros)}</span></li>
-                      <li className="flex justify-between"><span>Arrecadado (pagos)</span><span className="font-semibold">{formatBRL(totalCarrosPago)}</span></li>
-                      <li className="flex justify-between"><span className="ml-4">→ Dinheiro</span><span className="font-semibold">{formatBRL(totalCarrosDinheiro)}</span></li>
-                      <li className="flex justify-between"><span className="ml-4">→ Pix</span><span className="font-semibold">{formatBRL(totalCarrosPix)}</span></li>
-                      {totalCarrosSemMetodo > 0 && (
-                              <li className="flex justify-between"><span className="ml-4">→ Não informado</span><span className="font-semibold">{formatBRL(totalCarrosSemMetodo)}</span></li>
-                      )}
-                      {trocoCarros > 0 && (
-                              <li className="flex justify-between text-amber-700 dark:text-amber-300"><span className="ml-4">→ Troco devolvido (já abatido)</span><span className="font-semibold">{formatBRL(trocoCarros)}</span></li>
-                      )}
-                      <li className="flex justify-between"><span>Pendente</span><span className="font-semibold">{formatBRL(pendCarros)}</span></li>
-                      <li className="flex justify-between"><span>Itens</span><span className="font-semibold">{carros.length}</span></li>
-                    </ul>
-                  </div>
-                  <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40">
-                    <h3 className="font-semibold mb-2 flex items-center gap-2"><Icon name="motorbike" className="w-5 h-5" />Motos</h3>
-                    <ul className="text-sm grid grid-cols-1 gap-1">
-                      <li className="flex justify-between"><span>Total no pátio (pago + pendente)</span><span className="font-semibold">{formatBRL(totalMotos)}</span></li>
-                      <li className="flex justify-between"><span>Arrecadado (pagos)</span><span className="font-semibold">{formatBRL(totalMotosPago)}</span></li>
-                      <li className="flex justify-between"><span className="ml-4">→ Dinheiro</span><span className="font-semibold">{formatBRL(totalMotosDinheiro)}</span></li>
-                      <li className="flex justify-between"><span className="ml-4">→ Pix</span><span className="font-semibold">{formatBRL(totalMotosPix)}</span></li>
-                      {totalMotosSemMetodo > 0 && (
-                              <li className="flex justify-between"><span className="ml-4">→ Não informado</span><span className="font-semibold">{formatBRL(totalMotosSemMetodo)}</span></li>
-                      )}
-                      {trocoMotos > 0 && (
-                              <li className="flex justify-between text-amber-700 dark:text-amber-300"><span className="ml-4">→ Troco devolvido (já abatido)</span><span className="font-semibold">{formatBRL(trocoMotos)}</span></li>
-                      )}
-                      <li className="flex justify-between"><span>Pendente</span><span className="font-semibold">{formatBRL(pendMotos)}</span></li>
-                      <li className="flex justify-between"><span>Itens</span><span className="font-semibold">{motos.length}</span></li>
-                    </ul>
+                  <RelatorioCard icon="car" titulo="Carros" total={totalCarros} pago={totalCarrosPago} dinheiro={totalCarrosDinheiro} pix={totalCarrosPix}
+                                 semMetodo={totalCarrosSemMetodo} troco={trocoCarros} pend={pendCarros} itens={carros.length} />
+                  <RelatorioCard icon="motorbike" titulo="Motos" total={totalMotos} pago={totalMotosPago} dinheiro={totalMotosDinheiro} pix={totalMotosPix}
+                                 semMetodo={totalMotosSemMetodo} troco={trocoMotos} pend={pendMotos} itens={motos.length} />
+                  <div className="md:col-span-2">
+                    <RelatorioCard icon="wallet" titulo="Total geral" total={totalCarros+totalMotos} pago={totalArrecadado} dinheiro={totalDinheiro} pix={totalPix}
+                                   semMetodo={totalCarrosSemMetodo+totalMotosSemMetodo} troco={trocoTotal} pend={totalPendente} itens={items.length} destaque />
                   </div>
                 </div>
               </Section>
               )}
 
-              {!loading && aba === 'blacklist' && (
+              {aba === 'blacklist' && (
               <Section id="blacklist" title="Blacklist" subtitle="Veículos que saíram sem pagar">
                 <div className="grid grid-cols-1 gap-4">
                   <BlacklistForm onAdd={addBlacklistEntry} />

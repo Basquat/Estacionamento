@@ -264,35 +264,39 @@
 
   // Redimensiona a foto no navegador (canvas nativo) antes de mandar pro
   // servidor — sem isso uma foto de celular (4-8MB) viraria uma linha gigante
-  // de base64 no banco. Devolve um data URL JPEG já pequeno.
-  function resizeImageFile(file, maxDim = 900, quality = 0.75){
+  // de base64 no banco. Devolve um data URL JPEG já pequeno (1280px, boa p/ ler placa).
+  function resizeDataUrl(dataUrl, maxDim = 1280, quality = 0.8){
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Arquivo não é uma imagem válida.'));
+      img.onload = () => {
+        let { width, height } = img;
+        if(width > maxDim || height > maxDim){
+          const escala = maxDim / Math.max(width, height);
+          width = Math.round(width * escala);
+          height = Math.round(height * escala);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = dataUrl;
+    });
+  }
+
+  function resizeImageFile(file, maxDim = 1280, quality = 0.8){
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Falha ao ler o arquivo'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('Arquivo não é uma imagem válida'));
-        img.onload = () => {
-          let { width, height } = img;
-          if(width > maxDim || height > maxDim){
-            const escala = maxDim / Math.max(width, height);
-            width = Math.round(width * escala);
-            height = Math.round(height * escala);
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width; canvas.height = height;
-          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', quality));
-        };
-        img.src = reader.result;
-      };
+      reader.onerror = () => reject(new Error('Falha ao ler o arquivo.'));
+      reader.onload = () => resizeDataUrl(reader.result, maxDim, quality).then(resolve, reject);
       reader.readAsDataURL(file);
     });
   }
 
-  // Câmera ao vivo (getUserMedia): `<input capture>` é só uma dica e vários
-  // navegadores de celular abrem a galeria mesmo assim. Exige HTTPS/localhost.
-  function CameraModal({onCapture, onFile, onClose, maxDim = 900, quality = 0.75}){
+  // Câmera ao vivo (getUserMedia) — usada só em computador (webcam) ou quando
+  // o aparelho não tem câmera nativa acessível. Tela cheia, HD, zoom e flash.
+  function CameraModal({onCapture, onFile, onClose, maxDim = 1280, quality = 0.8}){
     const videoRef = useRef(null);
     const streamRef = useRef(null);
     const [erro, setErro] = useState('');
@@ -300,27 +304,46 @@
     const [temFlash, setTemFlash] = useState(false);
     const [flash, setFlash] = useState(false);
     const [flashErro, setFlashErro] = useState(false);
+    const [zoomCap, setZoomCap] = useState(null);
+    const [zoom, setZoom] = useState(1);
+    const MSG = 'A câmera ao vivo não está disponível neste aplicativo/navegador. Use a câmera do aparelho:';
 
     useEffect(()=>{
       let ativo = true;
       (async ()=>{
         try{
-          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
           if(!ativo || !videoRef.current){ stream.getTracks().forEach(t=>t.stop()); return; }
           streamRef.current = stream;
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
           setPronta(true);
-          // Alguns aparelhos só informam `torch` alguns instantes depois do play().
-          const temTorch = () => !!stream.getVideoTracks()[0]?.getCapabilities?.().torch;
-          [0, 400, 1200].forEach(ms => setTimeout(()=>{ if(ativo && temTorch()) setTemFlash(true); }, ms));
+          const track = stream.getVideoTracks()[0];
+          const lerCaps = () => {
+            const c = track?.getCapabilities?.() || {};
+            if(c.torch) setTemFlash(true);
+            if(c.zoom && c.zoom.max > c.zoom.min){
+              setZoomCap({ min: c.zoom.min, max: c.zoom.max, step: c.zoom.step || 0.1 });
+              setZoom(track.getSettings?.().zoom || c.zoom.min);
+            }
+            if(c.focusMode?.includes?.('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(()=>{});
+          };
+          // Alguns aparelhos só informam as capacidades alguns instantes depois do play().
+          [0, 400, 1200].forEach(ms => setTimeout(()=>{ if(ativo) lerCaps(); }, ms));
         }catch(e){
-          if(ativo) setErro('A câmera ao vivo não está disponível neste aplicativo/navegador. Use a câmera do aparelho:');
+          if(ativo) setErro(MSG);
         }
       })();
       // Alguns WebViews deixam o getUserMedia pendente para sempre (sem negar nem abrir).
-      const t = setTimeout(()=>{ if(ativo && !streamRef.current) setErro('A câmera ao vivo não está disponível neste aplicativo/navegador. Use a câmera do aparelho:'); }, 6000);
+      const t = setTimeout(()=>{ if(ativo && !streamRef.current) setErro(MSG); }, 6000);
       return ()=>{ ativo = false; clearTimeout(t); streamRef.current?.getTracks().forEach(t=>t.stop()); };
+    }, []);
+
+    useEffect(()=>{
+      const onKey = e => { if(e.key === 'Escape') onClose(); };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
     }, []);
 
     async function alternarFlash(){
@@ -329,21 +352,30 @@
       try{
         await track.applyConstraints({ advanced: [{ torch: novo }] });
       }catch(e1){
-        // Alguns aparelhos só aceitam a restrição fora de `advanced`.
         try{ await track.applyConstraints({ torch: novo }); }
         catch(e2){ setFlashErro(true); setTimeout(()=>setFlashErro(false), 2500); return; }
       }
       setFlash(novo);
     }
 
+    function alterarZoom(v){
+      setZoom(v);
+      streamRef.current?.getVideoTracks()[0]?.applyConstraints({ advanced: [{ zoom: v }] }).catch(()=>{});
+    }
+
+    // Captura exatamente o que aparece na tela (o vídeo é exibido com object-cover).
     function capturar(){
       const v = videoRef.current;
       if(!v || !v.videoWidth) return;
-      const escala = Math.min(1, maxDim / Math.max(v.videoWidth, v.videoHeight));
+      const vw = v.videoWidth, vh = v.videoHeight;
+      const ca = window.innerWidth / window.innerHeight, va = vw / vh;
+      let sw = vw, sh = vh, sx = 0, sy = 0;
+      if(va > ca){ sw = vh * ca; sx = (vw - sw) / 2; } else { sh = vw / ca; sy = (vh - sh) / 2; }
+      const escala = Math.min(1, maxDim / Math.max(sw, sh));
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(v.videoWidth * escala);
-      canvas.height = Math.round(v.videoHeight * escala);
-      canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.round(sw * escala);
+      canvas.height = Math.round(sh * escala);
+      canvas.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       onCapture(canvas.toDataURL('image/jpeg', quality));
     }
 
@@ -360,10 +392,11 @@
               <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl bg-white/15">Cancelar</button>
             </div>
           : <>
-              <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-contain"/>
+              <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover"/>
               {!pronta && <div className="absolute inset-0 flex items-center justify-center text-white/70 text-sm gap-2"><Icon name="loader-circle" className="w-4 h-4 animate-spin" /> Abrindo câmera…</div>}
-              {/* Moldura-guia para enquadrar a placa */}
-              <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[78%] max-w-md aspect-[3/2] rounded-3xl border-2 border-white/50"></div>
+              {/* Moldura-guia (placa é larga: ~3:1) */}
+              <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[92%] max-w-2xl aspect-[7/3] rounded-2xl border-2 border-white/60 shadow-[0_0_0_9999px_rgba(0,0,0,.35)]"></div>
+              <div className="pointer-events-none absolute inset-x-0 top-1/2 mt-[calc(min(92vw,42rem)*3/14+1rem)] text-center text-xs text-white/80">Enquadre a placa dentro da moldura</div>
 
               <div className="absolute top-0 inset-x-0 flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] bg-gradient-to-b from-black/60 to-transparent">
                 <button type="button" onClick={onClose} aria-label="Fechar câmera" className={btnRedondo}>
@@ -378,7 +411,15 @@
               </div>
               {flashErro && <div className="absolute top-20 inset-x-0 text-center text-xs text-white"><span className="px-3 py-1.5 rounded-full bg-black/70">Flash indisponível neste aparelho</span></div>}
 
-              <div className="absolute bottom-0 inset-x-0 flex items-center justify-center p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black/70 to-transparent">
+              <div className="absolute bottom-0 inset-x-0 grid gap-4 justify-items-center p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black/70 to-transparent">
+                {zoomCap && (
+                  <div className="flex items-center gap-3 w-full max-w-xs text-white text-xs">
+                    <Icon name="zoom-out" className="w-4 h-4 shrink-0" />
+                    <input type="range" aria-label="Zoom" min={zoomCap.min} max={zoomCap.max} step={zoomCap.step} value={zoom}
+                           onChange={e=>alterarZoom(Number(e.target.value))} className="flex-1 accent-amber-500"/>
+                    <Icon name="zoom-in" className="w-4 h-4 shrink-0" />
+                  </div>
+                )}
                 <button type="button" onClick={capturar} disabled={!pronta} aria-label="Tirar foto"
                         className="w-20 h-20 rounded-full border-4 border-white p-1.5 disabled:opacity-40 active:scale-95 transition">
                   <span className="block w-full h-full rounded-full bg-white"></span>
@@ -386,6 +427,53 @@
               </div>
             </>}
       </div>
+    )
+  }
+
+  // Botão único de foto. Ordem de preferência:
+  //  1) APK: câmera NATIVA do aparelho (plugin Camera do Capacitor) — foco, flash, zoom e HDR do próprio celular;
+  //  2) celular no navegador: app de câmera do aparelho (<input capture>);
+  //  3) computador: webcam ao vivo (CameraModal);
+  //  4) sem câmera: seletor de arquivos.
+  function BotaoFoto({temFoto, onFoto, onErro, className}){
+    const inputRef = useRef(null);
+    const [live, setLive] = useState(false);
+
+    async function abrir(){
+      const cam = window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.Camera;
+      if(cam){
+        try{
+          const r = await cam.getPhoto({ quality: 85, width: 1600, allowEditing: false, resultType: 'dataUrl',
+                                         source: 'CAMERA', correctOrientation: true, saveToGallery: false });
+          onFoto(await resizeDataUrl(r.dataUrl));
+        }catch(e){
+          if(!/cancel/i.test(e?.message || '')) onErro(e?.message || 'Não foi possível abrir a câmera.');
+        }
+        return;
+      }
+      const celular = window.matchMedia?.('(pointer: coarse)').matches;
+      if(celular || !navigator.mediaDevices?.getUserMedia){ inputRef.current?.click(); return; }
+      setLive(true);
+    }
+
+    async function aoEscolherArquivo(e){
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if(!file) return;
+      try{ onFoto(await resizeImageFile(file)); }
+      catch(err){ onErro(err.message || 'Falha ao processar a foto.'); }
+    }
+
+    return (
+      <>
+        <button type="button" onClick={abrir} className={className}>
+          <Icon name="camera" className="w-4 h-4 shrink-0" />
+          <span className="truncate">{temFoto ? 'Trocar foto' : 'Fotografar'}</span>
+        </button>
+        <input ref={inputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={aoEscolherArquivo}/>
+        {live && <CameraModal onClose={()=>setLive(false)} onCapture={d=>{ onFoto(d); setLive(false); }}
+                              onFile={e=>{ aoEscolherArquivo(e); setLive(false); }}/>}
+      </>
     )
   }
 
@@ -759,20 +847,6 @@
     const [tempFoto, setTempFoto] = useState(item.foto || null);
     const [erroFoto, setErroFoto] = useState('');
     const [verFoto, setVerFoto] = useState(false);
-    const [camera, setCamera] = useState(false);
-    const temCamera = !!navigator.mediaDevices?.getUserMedia;
-
-    async function handleFoto(e){
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if(!file) return;
-      setErroFoto('');
-      try{
-        setTempFoto(await resizeImageFile(file));
-      }catch(err){
-        setErroFoto(err.message || 'Falha ao processar a foto');
-      }
-    }
 
     const trocoLinha = somaTroco(item.pagamentos);
     // Veículo pago: `valor` é o valor final recebido; `valorPrevisto` o da chegada.
@@ -956,12 +1030,8 @@
                             </div>
 
                             <div className="flex items-center gap-3 flex-wrap">
-                              <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-sm"
-                                     onClick={temCamera ? (e=>{ e.preventDefault(); setCamera(true); }) : undefined}>
-                                <Icon name="camera" className="w-4 h-4 shrink-0" />
-                                <span>{tempFoto ? 'Trocar foto' : 'Fotografar'}</span>
-                                {!temCamera && <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFoto}/>}
-                              </label>
+                              <BotaoFoto temFoto={!!tempFoto} onFoto={d=>{ setErroFoto(''); setTempFoto(d); }} onErro={setErroFoto}
+                                         className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"/>
                               {tempFoto && (
                                 <>
                                   <img src={tempFoto} alt="Prévia" className="w-12 h-12 rounded-xl object-cover border border-zinc-200 dark:border-zinc-800"/>
@@ -989,11 +1059,6 @@
                           </div>
                         </div>
                       </div>
-              )}
-
-              {camera && (
-                <CameraModal onClose={()=>setCamera(false)} onCapture={d=>{ setTempFoto(d); setCamera(false); }}
-                             onFile={e=>{ handleFoto(e); setCamera(false); }}/>
               )}
 
               {verFoto && item.foto && (
@@ -1039,17 +1104,6 @@
     const [erroFoto, setErroFoto] = useState('');
     const [saving, setSaving] = useState(false);
 
-    async function handleFoto(e){
-      const file = e.target.files?.[0];
-      if(!file) return;
-      setErroFoto('');
-      try{
-        setFoto(await resizeImageFile(file));
-      }catch(err){
-        setErroFoto(err.message || 'Falha ao processar a foto');
-      }
-    }
-
     async function handleSubmit(e){
       e.preventDefault();
       if(!normPlaca(placa) || saving) return;
@@ -1088,11 +1142,10 @@
                       nativo tem largura mínima grande ("Escolher arquivo /
                       Nenhum arquivo selecionado") e estourava a tela no
                       celular. Mesmo padrão já usado no Importar das Configs. */}
-                  <label className="mt-1 w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 cursor-pointer text-sm truncate">
-                    <Icon name="camera" className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{foto ? 'Trocar foto' : 'Escolher foto'}</span>
-                    <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFoto}/>
-                  </label>
+                  <div className="mt-1">
+                    <BotaoFoto temFoto={!!foto} onFoto={d=>{ setErroFoto(''); setFoto(d); }} onErro={setErroFoto}
+                               className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"/>
+                  </div>
                 </div>
                 <div className="md:col-span-2 flex justify-end">
                   <button disabled={saving} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-600 text-white hover:brightness-110 active:scale-95 transition disabled:opacity-50">

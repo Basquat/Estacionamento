@@ -65,9 +65,10 @@ Sistema em uso real por uma equipe de estacionamento, no lugar do controle manua
 ### O que ele faz
 
 - **Cadastro rápido** de carros e motos (placa, valor, horário de entrada), com **preço do dia** preenchido sozinho e placa sempre em maiúsculas.
-- **Onde está o carro**: **fileira** (nomes e ordem definidos em Ajustes: A, B, Portão…) e **ficha numerada** para quem entrega cartãozinho (numeração automática opcional); busca por placa ou número da ficha e filtro por fileira.
-- **Cor do veículo** escolhida em um toque no cadastro, mostrada ao lado da placa.
-- **Isentos e cortesia**: placas cadastradas em Ajustes (família, vizinhos) entram sem cobrança, e qualquer entrada pode virar cortesia — sempre com o **motivo registrado**.
+- **Onde está o carro**: **fileira** (nomes e ordem definidos em Ajustes: A, B, Portão…) e **ficha numerada** para quem entrega cartãozinho, definidas na edição do veículo (ou ficha automática na entrada); busca por placa ou número da ficha e filtro por fileira.
+- **Cor do veículo** escolhida em um toque na edição, mostrada ao lado da placa.
+- **Placas isentas**: quem sempre entra de graça (família, vizinhos) é cadastrado em Ajustes com o motivo; ao digitar a placa, entra com valor zero e o motivo registrado.
+- **Ajustes em abas**: Cobrança (preço do dia, forma de pagamento padrão, isentos), Pátio (fileiras e fichas), Geral (nome do estacionamento e vagas, com lotação no Resumo e aviso de pátio cheio), Aparência (tema e tamanho do texto) e Dados (cópia, fim do dia, limpar tudo, baixar o app).
 - **Confirmação de pagamento em gaveta** (celular) ou janela (desktop), com todas as informações do veículo num só lugar.
 - **Pagamento dividido**: um veículo pode ser quitado em várias formas ao mesmo tempo (ex.: R$ 20 em dinheiro + R$ 5 no Pix).
 - **Valor final flexível**: o valor recebido pode diferir do previsto na chegada, com aviso e registro dos dois.
@@ -162,7 +163,7 @@ Estacionamento/
 
 **`blacklist`**: `id`, `placa`, `motivo`, `foto` (opcional), `criado_em`.
 
-**`configuracao`**: `chave`, `valor` (JSON) — preço do dia (`precos`), recebedor Pix (`pix`), QR Codes salvos (`qrcodes`), isentos (`isentos`) e fileiras/fichas (`patio`), compartilhados entre os aparelhos.
+**`configuracao`**: `chave`, `valor` (JSON) — preço do dia (`precos`), recebedor Pix (`pix`), QR Codes salvos (`qrcodes`), isentos (`isentos`), fileiras/fichas (`patio`) e nome/vagas/forma de pagamento padrão (`geral`), compartilhados entre os aparelhos.
 
 ---
 
@@ -181,7 +182,7 @@ A API responde em `/` e também em `/api` (ex.: `/Automoveis` e `/api/Automoveis
 | `POST` | `/Blacklist/Add` | Adiciona à blacklist |
 | `DELETE` | `/Blacklist/{id}` | Remove da blacklist |
 | `GET` | `/Config` | Ajustes compartilhados (`{chave: valorJson}`) |
-| `PUT` | `/Config/{chave}` | Salva um ajuste (`precos`, `pix`, `qrcodes`, `isentos`, `patio`) |
+| `PUT` | `/Config/{chave}` | Salva um ajuste (`precos`, `pix`, `qrcodes`, `isentos`, `patio`, `geral`) |
 | `GET` | `/eventos` | Stream SSE; evento `atualizacao` a cada mudança (para veículos, `{"tipo":"auto","acao":"salvo"\|"removido","dados":...}`) |
 | `GET` | `/health` | `{"status":"ok","timestamp":<epoch>}` |
 | `GET` | `/baixar-apk` | Baixa o APK mais recente |

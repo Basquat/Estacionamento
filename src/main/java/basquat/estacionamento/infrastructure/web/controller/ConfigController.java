@@ -22,7 +22,7 @@ import java.util.Set;
 @CrossOrigin(origins = "*")
 public class ConfigController {
 
-    static final Set<String> CHAVES = Set.of("precos", "pix", "qrcodes", "isentos", "patio");
+    static final Set<String> CHAVES = Set.of("precos", "pix", "qrcodes", "isentos", "patio", "geral");
 
     public record ConfigRequest(@NotNull @Size(max = 8_000_000) String valor) {
     }

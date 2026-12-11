@@ -273,8 +273,10 @@ function round2(n){ return Math.round((Number(n) || 0) * 100) / 100; }
 // ---- Modelo de edição (UI) ----
 // Linha de pagamento na tela: { id, metodo, valor, trocos: [{id, tipo, valor}] }
 // (tipo '' = ainda não escolhido). Ao salvar vira { trocoDinheiro, trocoPix }.
+// Forma de pagamento que já vem marcada (Ajustes → Cobrança).
+let METODO_PADRAO = 'pix';
 function novaLinha(valor = ''){
-  return { id: uuid(), metodo: 'pix', valor, trocos: [] };
+  return { id: uuid(), metodo: METODO_PADRAO, valor, trocos: [] };
 }
 
 function linhaDoServidor(p){
@@ -909,7 +911,7 @@ function MassaBar({n, total, onTodos, onSair, onPagar, onCancelar}){
 }
 
 function MassaPagarModal({alvos, onConfirmar, onClose}){
-  const [metodo, setMetodo] = useState('pix');
+  const [metodo, setMetodo] = useState(METODO_PADRAO);
   const [sair, setSair] = useState(true);
   const pagaveis = alvos.filter(i => !i.pago && i.valor > 0);
   const total = pagaveis.reduce((s, i) => s + i.valor, 0);
@@ -1288,16 +1290,10 @@ function PaymentSplitEditor({valorPrevisto, pagamentos, setPagamentos}){
 
 function AddForm({onAdd, precos, onAjustes, items}){
   const cfg = useContext(ConfigCtx);
-  const fileiras = cfg.patio?.fileiras || [];
   const [placa, setPlaca] = useState('');
-  const [cor, setCor] = useState('');
-  const [fileira, setFileira] = useState('');
-  const [ficha, setFicha] = useState('');
-  const [cortesia, setCortesia] = useState(false);
-  const [motivo, setMotivo] = useState('');
   // Placa cadastrada como isenta em Ajustes: entra sem cobrança, com o motivo registrado.
   const isentoCad = (cfg.isentos || []).find(x => normPlaca(x.placa) && normPlaca(x.placa) === normPlaca(placa));
-  const isento = !!isentoCad || cortesia;
+  const isento = !!isentoCad;
   const fichaSugerida = proximaFicha(items || []);
   const [tipo, setTipo] = useState('carro');
   const [valor, setValor] = useState('');
@@ -1326,9 +1322,12 @@ function AddForm({onAdd, precos, onAjustes, items}){
   async function handleSubmit(e){
     e.preventDefault();
     if(!normPlaca(placa) || saving) return;
-    const motivoFinal = isentoCad ? isentoCad.motivo : motivo.trim();
-    if(isento && !motivoFinal){ alert('Informe o motivo da cortesia (ex.: vizinho, família).'); document.getElementById('add-motivo')?.focus(); return; }
-    const fichaFinal = ficha !== '' ? Number(ficha) : (cfg.patio?.fichaAuto ? fichaSugerida : null);
+    const motivoFinal = isentoCad?.motivo || null;
+    const fichaFinal = cfg.patio?.fichaAuto ? fichaSugerida : null;
+    // Lotação (Ajustes → Geral): avisa quando o pátio daquele tipo está cheio.
+    const vagas = Number(cfg.geral?.[tipo === 'moto' ? 'vagasMoto' : 'vagasCarro']) || 0;
+    const ocupadas = (items || []).filter(i => !i.saida && i.tipo === tipo).length;
+    if(vagas && ocupadas >= vagas && !confirm('Pátio de ' + (tipo === 'moto' ? 'motos' : 'carros') + ' cheio (' + ocupadas + '/' + vagas + ' vagas). Adicionar mesmo assim?')) return;
 
     let pagamentosFinal = [];
     let valorEnvio = Number(valor) || 0;
@@ -1351,8 +1350,6 @@ function AddForm({onAdd, precos, onAjustes, items}){
       pago: isento ? false : pago,
       pagamentos: isento ? [] : pagamentosFinal,
       entrada: Date.now(),
-      cor: cor || null,
-      fileira: fileira || null,
       ficha: fichaFinal,
       isento,
       motivoIsencao: isento ? motivoFinal : null,
@@ -1366,8 +1363,6 @@ function AddForm({onAdd, precos, onAjustes, items}){
         setPago(false);
         setTipo('carro');
         setPagamentos([]);
-        setCor(''); setFicha(''); setCortesia(false); setMotivo('');
-        // a fileira fica: quem estaciona costuma encher uma fileira por vez
       }
     } finally {
       setSaving(false);
@@ -1408,51 +1403,12 @@ function AddForm({onAdd, precos, onAjustes, items}){
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-12 md:items-end">
-              <div className="md:col-span-3">
-                <label htmlFor="add-fileira" className="text-xs text-zinc-500 dark:text-zinc-400">Fileira</label>
-                {fileiras.length ? (
-                  <select id="add-fileira" value={fileira} onChange={e=>setFileira(e.target.value)}
-                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20">
-                    <option value="">—</option>
-                    {fileiras.map(f => <option key={f.id} value={f.nome}>{f.nome}</option>)}
-                  </select>
-                ) : (
-                  <button type="button" onClick={onAjustes} className="w-full mt-1 px-3 py-2 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 text-xs text-zinc-500 dark:text-zinc-400 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800">Criar fileiras em Ajustes</button>
-                )}
+            {isentoCad && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-violet-500/10 text-violet-800 dark:text-violet-200 text-sm">
+                <Icon name="heart-handshake" className="w-4 h-4 shrink-0" />
+                <span className="min-w-0">Isento cadastrado: <b>{isentoCad.motivo}</b> — entra sem cobrança.</span>
               </div>
-              <div className="md:col-span-2">
-                <label htmlFor="add-ficha" className="text-xs text-zinc-500 dark:text-zinc-400">Ficha nº</label>
-                <input id="add-ficha" type="number" inputMode="numeric" min="1" step="1" value={ficha} onChange={e=>setFicha(e.target.value.replace(/\D/g, ''))}
-                       placeholder={cfg.patio?.fichaAuto ? String(fichaSugerida) : 'opcional'}
-                       className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
-                {!cfg.patio?.fichaAuto && <button type="button" onClick={()=>setFicha(String(fichaSugerida))} className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 hover:underline">Próxima livre: {fichaSugerida}</button>}
-              </div>
-              <div className="col-span-2 md:col-span-7">
-                {isentoCad ? (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-violet-500/10 text-violet-800 dark:text-violet-200 text-sm">
-                    <Icon name="heart-handshake" className="w-4 h-4 shrink-0" />
-                    <span className="min-w-0">Isento cadastrado: <b>{isentoCad.motivo}</b> — entra sem cobrança.</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <label className="inline-flex items-center gap-2 text-sm shrink-0">
-                      <input type="checkbox" checked={cortesia} onChange={e=>setCortesia(e.target.checked)} className="w-4 h-4 accent-violet-600"/>
-                      Cortesia (sem cobrança)
-                    </label>
-                    {cortesia && (
-                      <input id="add-motivo" value={motivo} onChange={e=>setMotivo(e.target.value)} maxLength={200} placeholder="Motivo (obrigatório): vizinho, família…" aria-label="Motivo da cortesia"
-                             className="flex-1 min-w-[12rem] px-3 py-2 rounded-xl border border-violet-300 dark:border-violet-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-violet-500/20"/>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">Cor (opcional)</div>
-              <CorPicker valor={cor} onChange={setCor} idBase="add-cor-" />
-            </div>
+            )}
 
             {pago && !isento && (
                     <PaymentSplitEditor valorPrevisto={Number(valor)||0} pagamentos={pagamentos} setPagamentos={setPagamentos} />
@@ -1484,7 +1440,7 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
   const [tempCor, setTempCor] = useState(item.cor || '');
   const [tempFileira, setTempFileira] = useState(item.fileira || '');
   const [tempFicha, setTempFicha] = useState(item.ficha || '');
-  const [tempIsento, setTempIsento] = useState(!!item.isento);
+  const [tempIsento, setTempIsento] = useState(!!item.isento); // definido pela lista de isentos (Ajustes)
   const [tempMotivo, setTempMotivo] = useState(item.motivoIsencao || '');
   const [tempFoto, setTempFoto] = useState(item.foto || null);
   const [erroFoto, setErroFoto] = useState('');
@@ -1713,13 +1669,12 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
                             <CorPicker valor={tempCor} onChange={setTempCor} idBase={'ed-cor-' + item.id + '-'} />
                           </div>
 
-                          <div className="grid gap-2">
-                            <label className="flex items-center gap-2 text-sm">
-                              <input type="checkbox" checked={tempIsento} onChange={e=>setTempIsento(e.target.checked)} className="w-4 h-4 accent-violet-600"/>
-                              Cortesia / isento (sem cobrança)
-                            </label>
-                            {tempIsento && <input value={tempMotivo} onChange={e=>setTempMotivo(e.target.value)} maxLength={200} placeholder="Motivo (obrigatório)" aria-label="Motivo da isenção" className={fieldCls + ' mt-0'}/>}
-                          </div>
+                          {tempIsento && (
+                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-violet-500/10 text-violet-800 dark:text-violet-200 text-sm">
+                              <Icon name="heart-handshake" className="w-4 h-4 shrink-0" />
+                              <span className="min-w-0">Isento · {tempMotivo} <span className="opacity-70">(lista de isentos em Ajustes)</span></span>
+                            </div>
+                          )}
 
                           <div className="flex items-center gap-3 flex-wrap">
                             <BotaoFoto temFoto={!!tempFoto} onFoto={d=>{ setErroFoto(''); setTempFoto(d); }} onErro={setErroFoto}
@@ -1904,13 +1859,16 @@ function BlacklistList({blacklist, onDelete}){
 
 // ---- Navegação (uma aba = uma tela) ----
 
-function Header({navId, irPara, theme, setTheme}){
+function Header({navId, irPara, theme, setTheme, nome}){
   return (
           <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-white/70 dark:supports-[backdrop-filter]:bg-zinc-900/60 border-b border-zinc-200/60 dark:border-zinc-800">
             <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3">
               <button onClick={()=>irPara('inicio')} className="flex items-center gap-2 font-extrabold tracking-tight text-lg sm:text-xl hover:opacity-80 transition shrink-0">
                 <img src="logo.png" alt="STATIO" className="w-8 h-8 rounded-lg shadow-glow animate-pop" />
-                STATIO
+                <span className="flex flex-col items-start leading-none min-w-0">
+                  STATIO
+                  {nome && <span className="text-[11px] font-medium tracking-normal text-zinc-500 dark:text-zinc-400 mt-0.5 truncate max-w-[11rem] sm:max-w-xs">{nome}</span>}
+                </span>
               </button>
 
               <nav className="ml-auto hidden md:flex items-center gap-1 text-sm">
@@ -1952,7 +1910,7 @@ function BottomNav({navId, irPara}){
   )
 }
 
-const cardAj = 'p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 grid gap-3';
+const cardAj = 'p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 grid grid-cols-[minmax(0,1fr)] gap-3';
 const campoAj = 'w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20';
 
 function IsentosCard({cfg, salvarCfg}){
@@ -1970,8 +1928,8 @@ function IsentosCard({cfg, salvarCfg}){
   return (
     <form onSubmit={adicionar} className={cardAj}>
       <div>
-        <div className="font-semibold flex items-center gap-2"><Icon name="heart-handshake" className="w-5 h-5" />Isentos e cortesia</div>
-        <div className="text-sm text-zinc-500 dark:text-zinc-400">Família, vizinhos e convidados entram sem cobrança, com o motivo registrado — ninguém confunde com erro de caixa.</div>
+        <div className="font-semibold flex items-center gap-2"><Icon name="heart-handshake" className="w-5 h-5" />Placas isentas</div>
+        <div className="text-sm text-zinc-500 dark:text-zinc-400">Quem sempre entra de graça (família, vizinhos). Ao digitar a placa no cadastro, entra com valor zero e o motivo fica registrado — ninguém confunde com erro de caixa.</div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:items-end">
         <div className="sm:col-span-3">
@@ -2035,7 +1993,7 @@ function FileirasCard({cfg, salvarCfg, items, onUpdate}){
         <div className="text-sm text-zinc-500 dark:text-zinc-400">Dê o nome que quiser (A, B, Portão, Fundo…) e coloque na ordem do seu pátio. Aparece junto da placa para achar o carro.</div>
       </div>
       {lista.length > 0 && (
-        <ol className="grid gap-2">
+        <ol className="flex flex-col gap-2">
           {lista.map((f, i) => (
             <li key={f.id} className="flex items-center gap-2">
               <span className="w-6 text-center text-xs text-zinc-500 tabular-nums shrink-0">{i + 1}</span>
@@ -2062,25 +2020,141 @@ function FileirasCard({cfg, salvarCfg, items, onUpdate}){
   );
 }
 
-function ConfigPainel({theme, setTheme, items, loadItems, clearAll, cfg, salvarCfg, onUpdate}){
-  return (
-          <div className="grid grid-cols-1 gap-4">
-            <PrecoDiaCard cfg={cfg} salvarCfg={salvarCfg} />
-            <FileirasCard cfg={cfg} salvarCfg={salvarCfg} items={items} onUpdate={onUpdate} />
-            <IsentosCard cfg={cfg} salvarCfg={salvarCfg} />
-            <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40">
-              <div className="flex items-center justify-between flex-wrap gap-3">
-                <div>
-                  <div className="font-semibold">Tema</div>
-                  <div className="text-sm text-zinc-500 dark:text-zinc-400">Claro ou escuro</div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={()=>setTheme('light')} className={'px-3 py-1.5 rounded-xl border '+(theme==='light'?'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow':'border-zinc-200 dark:border-zinc-800')}>Claro</button>
-                  <button onClick={()=>setTheme('dark')} className={'px-3 py-1.5 rounded-xl border '+(theme==='dark'?'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow':'border-zinc-200 dark:border-zinc-800')}>Escuro</button>
-                </div>
-              </div>
-            </div>
+const ABAS_AJUSTES = [
+  ['cobranca', 'Cobrança', 'wallet'],
+  ['patio', 'Pátio', 'map-pin'],
+  ['geral', 'Geral', 'settings'],
+  ['aparencia', 'Aparência', 'palette'],
+  ['dados', 'Dados', 'shield-check'],
+];
 
+function GeralCard({cfg, salvarCfg, items}){
+  const g = cfg.geral || {};
+  const [nome, setNome] = useState(g.nome || '');
+  const [vc, setVc] = useState(g.vagasCarro ?? '');
+  const [vm, setVm] = useState(g.vagasMoto ?? '');
+  useEffect(()=>{ setNome(g.nome || ''); setVc(g.vagasCarro ?? ''); setVm(g.vagasMoto ?? ''); }, [g.nome, g.vagasCarro, g.vagasMoto]);
+  const ocup = t => items.filter(i => !i.saida && i.tipo === t).length;
+  function salvar(e){
+    e.preventDefault();
+    salvarCfg('geral', { ...g, nome: nome.trim(), vagasCarro: vc === '' ? '' : Number(vc), vagasMoto: vm === '' ? '' : Number(vm) });
+  }
+  return (
+    <form onSubmit={salvar} className={cardAj}>
+      <div>
+        <div className="font-semibold">Estacionamento</div>
+        <div className="text-sm text-zinc-500 dark:text-zinc-400">Nome que aparece no topo e quantas vagas o pátio tem. Com vagas definidas, o Resumo mostra a lotação e o cadastro avisa quando encher.</div>
+      </div>
+      <div>
+        <label htmlFor="g-nome" className="text-xs text-zinc-500 dark:text-zinc-400">Nome do estacionamento</label>
+        <input id="g-nome" value={nome} onChange={e=>setNome(e.target.value)} maxLength={40} placeholder="Ex.: Estacionamento do Estádio" className={campoAj}/>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="g-vc" className="text-xs text-zinc-500 dark:text-zinc-400">Vagas para carros</label>
+          <input id="g-vc" type="number" inputMode="numeric" min="0" value={vc} onChange={e=>setVc(e.target.value.replace(/\D/g, ''))} placeholder="sem limite" className={campoAj}/>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">Ocupadas agora: {ocup('carro')}</div>
+        </div>
+        <div>
+          <label htmlFor="g-vm" className="text-xs text-zinc-500 dark:text-zinc-400">Vagas para motos</label>
+          <input id="g-vm" type="number" inputMode="numeric" min="0" value={vm} onChange={e=>setVm(e.target.value.replace(/\D/g, ''))} placeholder="sem limite" className={campoAj}/>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">Ocupadas agora: {ocup('moto')}</div>
+        </div>
+      </div>
+      <div><button className="px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110">Salvar</button></div>
+    </form>
+  );
+}
+
+function MetodoPadraoCard({cfg, salvarCfg}){
+  const g = cfg.geral || {};
+  const atual = g.metodoPadrao || 'pix';
+  return (
+    <div className={cardAj}>
+      <div>
+        <div className="font-semibold">Forma de pagamento padrão</div>
+        <div className="text-sm text-zinc-500 dark:text-zinc-400">Já vem marcada ao confirmar um pagamento (dá para trocar na hora).</div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 max-w-sm" role="radiogroup" aria-label="Forma de pagamento padrão">
+        {METODOS_PAGAMENTO.map(m => (
+          <button type="button" key={m.value} role="radio" aria-checked={atual === m.value} onClick={()=>salvarCfg('geral', { ...g, metodoPadrao: m.value })}
+                  className={'min-h-[44px] px-3 py-2 rounded-xl border font-semibold transition ' + (atual === m.value ? 'bg-brand-600 text-zinc-900 border-brand-600' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>{m.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Tamanho do texto: por aparelho (útil no sol / para quem enxerga pior).
+function useFonte(){
+  const [fonte, setFonte] = useState(() => { try { return localStorage.getItem('fonte') || 'normal'; } catch { return 'normal'; } });
+  useEffect(()=>{
+    document.documentElement.style.fontSize = fonte === 'grande' ? '112.5%' : '';
+    try { localStorage.setItem('fonte', fonte); } catch {}
+  }, [fonte]);
+  return [fonte, setFonte];
+}
+
+function Opcoes({rotulo, valor, opcoes, onChange}){
+  return (
+    <div className="flex items-center gap-2 flex-wrap" role="radiogroup" aria-label={rotulo}>
+      {opcoes.map(([v, l, ic]) => (
+        <button type="button" key={v} role="radio" aria-checked={valor === v} onClick={()=>onChange(v)}
+                className={'inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl border transition ' + (valor === v ? 'bg-brand-600 text-zinc-900 font-semibold border-brand-600' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
+          {ic && <Icon name={ic} className="w-4 h-4" />}{l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ConfigPainel({theme, setTheme, items, loadItems, clearAll, limparSaidas, cfg, salvarCfg, onUpdate}){
+  const [sub, setSub] = useState(() => { try { return sessionStorage.getItem('ajustesAba') || 'cobranca'; } catch { return 'cobranca'; } });
+  const [fonte, setFonte] = useFonte();
+  function irSub(id){ setSub(id); try { sessionStorage.setItem('ajustesAba', id); } catch {} }
+  const nSairam = items.filter(i => i.saida).length;
+  return (
+          <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[13rem_minmax(0,1fr)] gap-4 md:gap-6 items-start">
+            {/* Abas: linha que rola no celular, coluna lateral no computador. */}
+            <nav role="tablist" aria-label="Seções de ajustes" aria-orientation="vertical"
+                 className="flex md:flex-col gap-2 min-w-0 overflow-x-auto no-scrollbar pb-1 md:sticky md:top-24">
+              {ABAS_AJUSTES.map(([id, l, ic]) => (
+                <button key={id} role="tab" aria-selected={sub === id} aria-controls={'aj-' + id} onClick={()=>irSub(id)}
+                        className={'shrink-0 inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl border text-sm text-left transition ' + (sub === id ? 'bg-brand-600 text-zinc-900 font-semibold border-brand-600' : 'bg-white/70 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
+                  <Icon name={ic} className="w-4 h-4" />{l}
+                </button>
+              ))}
+            </nav>
+
+            <div id={'aj-' + sub} role="tabpanel" className="grid grid-cols-1 gap-4 min-w-0 animate-fadeIn">
+              {sub === 'cobranca' && <>
+                <PrecoDiaCard cfg={cfg} salvarCfg={salvarCfg} />
+                <MetodoPadraoCard cfg={cfg} salvarCfg={salvarCfg} />
+                <IsentosCard cfg={cfg} salvarCfg={salvarCfg} />
+              </>}
+
+              {sub === 'patio' && <FileirasCard cfg={cfg} salvarCfg={salvarCfg} items={items} onUpdate={onUpdate} />}
+
+              {sub === 'geral' && <GeralCard cfg={cfg} salvarCfg={salvarCfg} items={items} />}
+
+              {sub === 'aparencia' && <>
+                <div className={cardAj}>
+                  <div>
+                    <div className="font-semibold">Tema</div>
+                    <div className="text-sm text-zinc-500 dark:text-zinc-400">Vale só para este aparelho.</div>
+                  </div>
+                  <Opcoes rotulo="Tema" valor={theme} onChange={setTheme} opcoes={[['light', 'Claro', 'sun'], ['dark', 'Escuro', 'moon']]} />
+                </div>
+                <div className={cardAj}>
+                  <div>
+                    <div className="font-semibold">Tamanho do texto</div>
+                    <div className="text-sm text-zinc-500 dark:text-zinc-400">Texto maior ajuda no sol e à distância. Vale só para este aparelho.</div>
+                  </div>
+                  <Opcoes rotulo="Tamanho do texto" valor={fonte} onChange={setFonte} opcoes={[['normal', 'Normal'], ['grande', 'Grande']]} />
+                </div>
+              </>}
+
+              {sub === 'dados' && <>
             <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40">
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
@@ -2126,9 +2200,34 @@ function ConfigPainel({theme, setTheme, items, loadItems, clearAll, cfg, salvarC
                       reader.readAsText(file);
                     }}/>
                   </label>
-                  <button onClick={clearAll} className="px-3 py-1.5 rounded-xl bg-red-600 text-white hover:brightness-110">Limpar tudo</button>
+
                 </div>
               </div>
+            </div>
+                <div className={cardAj}>
+                  <div>
+                    <div className="font-semibold">Fim do dia</div>
+                    <div className="text-sm text-zinc-500 dark:text-zinc-400">Tira da lista os veículos que já saíram ({nSairam}). Salve uma cópia antes se quiser guardar o histórico.</div>
+                  </div>
+                  <div className="flex gap-2 flex-wrap">
+                    <button onClick={limparSaidas} disabled={!nSairam} className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40">Remover os que saíram</button>
+                  </div>
+                </div>
+                <div className={cardAj + ' border-red-200 dark:border-red-900/50'}>
+                  <div>
+                    <div className="font-semibold text-red-700 dark:text-red-400">Zona de perigo</div>
+                    <div className="text-sm text-zinc-500 dark:text-zinc-400">Apaga todos os veículos de todos os aparelhos. Não dá para desfazer.</div>
+                  </div>
+                  <div><button onClick={clearAll} className="px-3 py-2 rounded-xl bg-red-600 text-white hover:brightness-110">Limpar tudo</button></div>
+                </div>
+                <div className={cardAj}>
+                  <div>
+                    <div className="font-semibold">App Android</div>
+                    <div className="text-sm text-zinc-500 dark:text-zinc-400">Baixe o aplicativo mais recente para instalar no celular.</div>
+                  </div>
+                  <div><a href={API_ROOT + '/baixar-apk'} className="inline-flex items-center px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800">Baixar app (APK)</a></div>
+                </div>
+              </>}
             </div>
           </div>
   )
@@ -2184,7 +2283,7 @@ const [filtroFileira, setFiltroFileira] = useState('');
 
   // Configurações compartilhadas (preço do dia, Pix, QR Codes): servidor + cópia local.
   const [cfg, setCfg] = useState(() => {
-    const base = { precos: {}, pix: {}, qrcodes: [], isentos: [], patio: {} };
+    const base = { precos: {}, pix: {}, qrcodes: [], isentos: [], patio: {}, geral: {} };
     try { return { ...base, ...JSON.parse(localStorage.getItem('cfg') || '{}') }; } catch { return base; }
   });
   function persistirCfgLocal(c){ try { localStorage.setItem('cfg', JSON.stringify(c)); } catch {} }
@@ -2194,7 +2293,7 @@ const [filtroFileira, setFiltroFileira] = useState('');
       if(!res.ok) return;
       const mapa = await res.json();
       const lidos = {};
-      for(const k of ['precos', 'pix', 'qrcodes', 'isentos', 'patio']){
+      for(const k of ['precos', 'pix', 'qrcodes', 'isentos', 'patio', 'geral']){
         if(mapa[k]) { try { lidos[k] = JSON.parse(mapa[k]); } catch {} }
       }
       setCfg(prev => { const novo = { ...prev, ...lidos }; persistirCfgLocal(novo); return novo; });
@@ -2491,6 +2590,14 @@ const [filtroFileira, setFiltroFileira] = useState('');
     }
   }
 
+  async function limparSaidas(){
+    const alvos = items.filter(i => i.saida);
+    if(!alvos.length || !confirm('Remover ' + alvos.length + ' veículo(s) que já saíram? Esta ação não pode ser desfeita.')) return;
+    setItems(prev => prev.filter(i => !i.saida));
+    const r = await Promise.allSettled(alvos.map(i => fetch(API_BASE + '/' + i.id, { method: 'DELETE' })));
+    if(r.some(x => x.status === 'rejected' || (x.value && !x.value.ok && x.value.status !== 404))){ alert('Alguns não foram removidos no servidor.'); loadItems({ silent: true }); }
+  }
+
   async function loadBlacklist(){
     try {
       const res = await fetch(API_ROOT + '/Blacklist');
@@ -2564,13 +2671,17 @@ const [filtroFileira, setFiltroFileira] = useState('');
   const tMoto = useMemo(()=> totais(items.filter(i=>i.tipo==='moto')), [items]);
   const tTot = useMemo(()=> totais(items), [items]);
 
+  METODO_PADRAO = cfg.geral?.metodoPadrao || 'pix';
+  const vagas = t => Number(cfg.geral?.[t === 'moto' ? 'vagasMoto' : 'vagasCarro']) || 0;
+  const patioTxt = (n, t) => vagas(t) ? `${n}/${vagas(t)} vagas` : `${n} no pátio`;
+
   // Primeira carga: mesma tela do HTML (logo + nome + barra embaixo).
   if(loading) return <Splash />;
 
   return (
           <ConfigCtx.Provider value={cfg}>
           <div className="app-shell flex flex-col">
-            <Header navId={navId} irPara={irPara} theme={theme} setTheme={setTheme} />
+            <Header navId={navId} irPara={irPara} theme={theme} setTheme={setTheme} nome={cfg.geral?.nome} />
 
             {/* pb-24 no mobile: espaço para o menu fixo de baixo não cobrir
                 o último item quando a tela é curta. */}
@@ -2579,8 +2690,8 @@ const [filtroFileira, setFiltroFileira] = useState('');
             <div className="grid grid-cols-1 gap-8">
             <Section id="inicio" title="Resumo" subtitle="Visão geral rápida do caixa e movimentação">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                <StatCard icon="car" label="Carros" value={formatBRL(tCar.total)} sub={`${tCar.noPatio} no pátio\n${formatBRL(tCar.pago)} pago`} />
-                <StatCard icon="motorbike" label="Motos" value={formatBRL(tMoto.total)} sub={`${tMoto.noPatio} no pátio\n${formatBRL(tMoto.pago)} pago`} />
+                <StatCard icon="car" label="Carros" value={formatBRL(tCar.total)} sub={`${patioTxt(tCar.noPatio, 'carro')}\n${formatBRL(tCar.pago)} pago`} />
+                <StatCard icon="motorbike" label="Motos" value={formatBRL(tMoto.total)} sub={`${patioTxt(tMoto.noPatio, 'moto')}\n${formatBRL(tMoto.pago)} pago`} />
                 <StatCard icon="badge-check" label="Arrecadado" value={formatBRL(tTot.pago)} sub={'Carros + motos pagos' + (tTot.isentos ? `\n${tTot.isentos} isento${tTot.isentos === 1 ? '' : 's'}` : '')} />
                 <StatCard icon="alarm-clock" label="Pendente" value={formatBRL(tTot.pend)} sub={`Carro ${formatBRL(tCar.pend)}\nMoto ${formatBRL(tMoto.pend)}`} />
               </div>
@@ -2648,8 +2759,8 @@ const [filtroFileira, setFiltroFileira] = useState('');
             )}
 
             {aba === 'config' && (
-            <Section id="config" title="Ajustes" subtitle="Preço do dia, fileiras, isentos, aparência e cópia de segurança">
-              <ConfigPainel theme={theme} setTheme={setTheme} items={items} loadItems={loadItems} clearAll={clearAll} cfg={cfg} salvarCfg={salvarCfg} onUpdate={updateItem} />
+            <Section id="config" title="Ajustes" subtitle="Cobrança, pátio, estacionamento, aparência e dados">
+              <ConfigPainel theme={theme} setTheme={setTheme} items={items} loadItems={loadItems} clearAll={clearAll} limparSaidas={limparSaidas} cfg={cfg} salvarCfg={salvarCfg} onUpdate={updateItem} />
             </Section>
             )}
 

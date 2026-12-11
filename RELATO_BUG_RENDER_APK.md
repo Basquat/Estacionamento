@@ -15,7 +15,7 @@ O sistema roda no **Render Free Tier** e gera um APK automaticamente para celula
 
 ## Comportamento observado (situação real)
 1. Render hiberna por inatividade (Free Tier).
-2. Acessando `https://estacionamento-uers.onrender.com/`, o Spring retorna o `index.html` com `200 OK` ainda durante a inicialização.
+2. Acessando `https://estacionamento-28m0.onrender.com/`, o Spring retorna o `index.html` com `200 OK` ainda durante a inicialização.
 3. UptimeRobot recebe 200 e considera "up", mesmo com backend/DB não prontos.
 4. Ao abrir o APK, as requisições da API acordam a instância.
 5. Durante o cold start, o WebView do APK tenta carregar e muitas vezes trava/timeout.
@@ -25,7 +25,7 @@ O sistema roda no **Render Free Tier** e gera um APK automaticamente para celula
 - **Render Free Tier hiberna** após inatividade. Primeiro request gera cold start (JVM + Spring + pool Hikari + conexão Postgres/Supabase).
 - **Frontend servido pelo próprio Spring**: `src/main/resources/static/index.html` é estático. Bater em `/` não garante que controllers/services/DataSource estejam prontos.
 - **Health check errado**: UptimeRobot monitorava `/` em vez de `/health`. O endpoint `/health` existe e responde rápido com `{"status":"ok",...}`.
-- **Capacitor com `server.url`**: `mobile/capacitor.config.json` apontava para `https://estacionamento-uers.onrender.com`. Com isso, **o APK inteiro é carregado remotamente**. Qualquer lentidão no cold start trava o WebView.
+- **Capacitor com `server.url`**: `mobile/capacitor.config.json` apontava para `https://estacionamento-28m0.onrender.com`. Com isso, **o APK inteiro é carregado remotamente**. Qualquer lentidão no cold start trava o WebView.
 - **Lazy initialization em prod**: `spring.main.lazy-initialization=true` adia criação de beans, o que torna o **primeiro request à API mais lento** (efeito percebido no mobile).
 - **Porta**: Render injeta `PORT`. Embora Spring leia automaticamente, melhor explicitar `server.port=${PORT:8080}` para evitar variações.
 
@@ -55,7 +55,7 @@ Antes:
   "appName": "Estaciona+",
   "webDir": "../src/main/resources/static",
   "server": {
-    "url": "https://estacionamento-uers.onrender.com",
+    "url": "https://estacionamento-28m0.onrender.com",
     "cleartext": false
   }
 }
@@ -73,7 +73,7 @@ Depois:
 
 ## Mudanças pendentes fora do código (necessárias)
 - **Render Dashboard > Service > Settings > Health Check Path**: alterar para `/health`
-- **UptimeRobot**: alterar URL monitorada para `https://estacionamento-uers.onrender.com/health` (ao invés de `/`)
+- **UptimeRobot**: alterar URL monitorada para `https://estacionamento-28m0.onrender.com/health` (ao invés de `/`)
 
 ## Deploy
 - Commit: `7cbc23f` ("fix: ajustar porta do Render e capacitor para APK abrir local")

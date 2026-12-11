@@ -64,7 +64,10 @@ Sistema em uso real por uma equipe de estacionamento, no lugar do controle manua
 
 ### O que ele faz
 
-- **Cadastro rápido** de carros e motos (placa, valor, horário de entrada).
+- **Cadastro rápido** de carros e motos (placa, valor, horário de entrada), com **preço do dia** preenchido sozinho e placa sempre em maiúsculas.
+- **Onde está o carro**: **fileira** (nomes e ordem definidos em Ajustes: A, B, Portão…) e **ficha numerada** para quem entrega cartãozinho (numeração automática opcional); busca por placa ou número da ficha e filtro por fileira.
+- **Cor do veículo** escolhida em um toque no cadastro, mostrada ao lado da placa.
+- **Isentos e cortesia**: placas cadastradas em Ajustes (família, vizinhos) entram sem cobrança, e qualquer entrada pode virar cortesia — sempre com o **motivo registrado**.
 - **Confirmação de pagamento em gaveta** (celular) ou janela (desktop), com todas as informações do veículo num só lugar.
 - **Pagamento dividido**: um veículo pode ser quitado em várias formas ao mesmo tempo (ex.: R$ 20 em dinheiro + R$ 5 no Pix).
 - **Valor final flexível**: o valor recebido pode diferir do previsto na chegada, com aviso e registro dos dois.
@@ -72,8 +75,10 @@ Sistema em uso real por uma equipe de estacionamento, no lugar do controle manua
 - **Foto do veículo**: tire a foto na própria gaveta (câmera ao vivo em tela cheia, com moldura-guia e **flash**); ela vira o ícone do veículo na lista e abre em tela cheia ao tocar.
 - **Controle de saída**: botão **Saiu** move o veículo para a aba **Saíram**, que desafoga a lista do pátio; o valor continua nos totais e dá para voltar ao pátio.
 - **Blacklist** de placas que saíram sem pagar, com motivo e foto opcional.
-- **Tempo real**: qualquer alteração aparece na hora em todos os aparelhos conectados (Server-Sent Events, sem polling), de forma imperceptível, sem botão de atualizar nem avisos na tela.
-- **Resumo e Relatórios** com totais por tipo, status e método de pagamento.
+- **Saída e pagamento em massa** (seleciona vários e marca como pagos/saíram de uma vez) e **Desfazer** por 5 s após remover um veículo ou item da blacklist.
+- **Aba QR Codes (Pix)**: gera o QR pela chave Pix com o valor do veículo, guarda atalhos com valor pronto, aceita o "Pix copia e cola" do banco ou a **foto de um QR Code** (o código é lido e fica nítido em qualquer tela).
+- **Tempo real**: qualquer alteração aparece na hora em todos os aparelhos conectados (Server-Sent Events, sem polling). O evento já leva o veículo alterado, então o outro aparelho aplica a mudança direto, sem baixar a lista inteira.
+- **Resumo e Relatórios** com totais por tipo, status e método de pagamento, **filtro por período** (hoje, ontem, 7 dias, tudo ou uma data) e gráficos de entradas por hora, arrecadado por dia e Dinheiro × Pix.
 - **Tema claro/escuro** e export/import de backup em JSON.
 - **App Android** gerado automaticamente por GitHub Actions, com ícone próprio e permissão de câmera.
 
@@ -92,7 +97,7 @@ Sistema em uso real por uma equipe de estacionamento, no lugar do controle manua
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                  FRONTEND (React 18) / APP ANDROID                  │
-│                  src/main/resources/static/index.html               │
+│        frontend/src/main.jsx → static/assets (esbuild + Tailwind)   │
 └────────────────────────────┬────────────────────────────────────────┘
                              │ REST + SSE
 ┌────────────────────────────▼────────────────────────────────────────┐
@@ -129,6 +134,7 @@ Sistema em uso real por uma equipe de estacionamento, no lugar do controle manua
 Estacionamento/
 ├── .github/workflows/android-build.yml   # Gera o APK (Capacitor)
 ├── mobile/                               # Projeto do app Android (config + ícone)
+├── frontend/                             # Tela (React): src/main.jsx, build com esbuild + Tailwind
 ├── scripts/demo_server.py                # Tela com dados fictícios (para prints)
 ├── src/main/java/basquat/estacionamento/
 │   ├── application/   (dto, mapper, port/out, service)
@@ -138,7 +144,7 @@ Estacionamento/
 │       ├── persistence/                  # adapter, entity, repository
 │       ├── utils/exception/              # GlobalExceptionHandler
 │       └── web/                          # controller, config (CORS)
-├── src/main/resources/static/index.html  # Frontend React
+├── src/main/resources/static/            # index.html, ícones; assets/ é gerado pelo build do front
 ├── src/test/                             # Unitários, fluxo completo, segurança
 ├── Dockerfile
 └── pom.xml
@@ -148,13 +154,15 @@ Estacionamento/
 
 ## Modelo de dados
 
-**`auto_model`**: `id`, `placa` (única), `tipo` (`carro` | `moto`), `valor` (valor final), `valor_previsto`, `pago`, `entrada` (epoch ms), `saida` (epoch ms; vazio = ainda no pátio), `foto` (JPEG em base64, opcional).
+**`auto_model`**: `id`, `placa` (única), `tipo` (`carro` | `moto`), `valor` (valor final), `valor_previsto`, `pago`, `entrada` (epoch ms), `saida` (epoch ms; vazio = ainda no pátio), `foto` (JPEG em base64, opcional), `cor`, `fileira`, `ficha`, `isento`, `motivo_isencao`.
 
 **`pagamento`** (0..N por veículo): `id`, `auto_id`, `metodo_pagamento` (`dinheiro` | `pix` | `cartao`), `valor` (o que o cliente entregou), `troco_dinheiro`, `troco_pix`, `data`.
 
 > O valor líquido de cada pagamento é `valor − troco`. O caixa de cada método é o que foi entregue nele menos o troco devolvido nele.
 
 **`blacklist`**: `id`, `placa`, `motivo`, `foto` (opcional), `criado_em`.
+
+**`configuracao`**: `chave`, `valor` (JSON) — preço do dia (`precos`), recebedor Pix (`pix`), QR Codes salvos (`qrcodes`), isentos (`isentos`) e fileiras/fichas (`patio`), compartilhados entre os aparelhos.
 
 ---
 
@@ -172,7 +180,9 @@ A API responde em `/` e também em `/api` (ex.: `/Automoveis` e `/api/Automoveis
 | `GET` | `/Blacklist` | Lista placas bloqueadas |
 | `POST` | `/Blacklist/Add` | Adiciona à blacklist |
 | `DELETE` | `/Blacklist/{id}` | Remove da blacklist |
-| `GET` | `/eventos` | Stream SSE; evento `atualizacao` a cada mudança |
+| `GET` | `/Config` | Ajustes compartilhados (`{chave: valorJson}`) |
+| `PUT` | `/Config/{chave}` | Salva um ajuste (`precos`, `pix`, `qrcodes`, `isentos`, `patio`) |
+| `GET` | `/eventos` | Stream SSE; evento `atualizacao` a cada mudança (para veículos, `{"tipo":"auto","acao":"salvo"\|"removido","dados":...}`) |
 | `GET` | `/health` | `{"status":"ok","timestamp":<epoch>}` |
 | `GET` | `/baixar-apk` | Baixa o APK mais recente |
 
@@ -214,6 +224,8 @@ A API responde em `/` e também em `/api` (ex.: `/Automoveis` e `/api/Automoveis
 | `MapperTest` | 3 | Mapeamento Domínio ↔ DTO |
 | `FluxoCompletoMockMvcTest` | 11 | Fluxo completo da API, prefixo `/api` e CORS |
 | `ApiExceptionHandlerTest` | 2 | Formato padronizado de erros |
+| `ConfigMockMvcTest` | 2 | Ajustes compartilhados (`/Config`) |
+| `CamposPatioMockMvcTest` | 3 | Cor, fileira, ficha e isenção (valor zero só com motivo) |
 | `SecurityAttackIntegrationTest` | 38 | SQLi, XSS, validação, IDOR, concorrência, adulteração HTTP |
 | `EstacionamentoApplicationTests` | 1 | Carga de contexto com H2 |
 
@@ -238,11 +250,14 @@ cp src/main/resources/application-local.properties.example \
 
 ## Rodando local
 
-**Pré-requisitos:** JDK 21 · Maven Wrapper incluso.
+**Pré-requisitos:** JDK 21 · Maven Wrapper incluso · Node 20+ (para compilar a tela).
 
 ```bash
+cd frontend && npm ci && npm run build && cd ..   # gera static/assets (app.js + app.css)
 ./mvnw spring-boot:run
 ```
+
+Mexendo só na tela: `cd frontend && npm run dev` recompila a cada alteração.
 
 Abra **http://localhost:8080**: frontend e API na mesma porta. Em dev, `ddl-auto=update` cria e ajusta as tabelas; em produção (`ddl-auto=none`) o schema é alterado à mão no Supabase.
 
@@ -250,7 +265,7 @@ Abra **http://localhost:8080**: frontend e API na mesma porta. Em dev, `ddl-auto
 
 ## Deploy (Render + Docker)
 
-`Dockerfile` multi-stage: build com Maven + Temurin 21, execução em `eclipse-temurin:21-jre`.
+`Dockerfile` multi-stage: compila a tela com Node, depois o back-end com Maven + Temurin 21; execução em `eclipse-temurin:21-jre`.
 
 1. **New → Web Service**, conecte o repositório, runtime **Docker**.
 2. **Environment**: `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` e `SPRING_PROFILES_ACTIVE=prod`.

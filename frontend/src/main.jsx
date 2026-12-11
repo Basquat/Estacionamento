@@ -169,6 +169,97 @@ function brCode({chave, nome, cidade, valor}){
 }
 
 // Data curta (sem segundos) e tempo de permanência.
+// Cores de veículo (as mais comuns na frota brasileira).
+const CORES = [
+  ['Branco', '#f5f5f4'], ['Preto', '#18181b'], ['Prata', '#c0c4c9'], ['Cinza', '#71717a'], ['Vermelho', '#dc2626'],
+  ['Azul', '#2563eb'], ['Verde', '#16a34a'], ['Amarelo', '#facc15'], ['Marrom/Bege', '#a16207'],
+];
+function corHex(nome){ return (CORES.find(c => c[0] === nome) || [])[1]; }
+function CorDot({cor, className = 'w-3 h-3'}){
+  const hex = corHex(cor);
+  if(!cor) return null;
+  return <span title={cor} aria-label={'Cor ' + cor} className={'inline-block shrink-0 rounded-full ring-1 ring-zinc-400/60 ' + className}
+               style={{ background: hex || 'conic-gradient(#dc2626,#facc15,#16a34a,#2563eb,#dc2626)' }}/>;
+}
+function CorPicker({valor, onChange, idBase}){
+  return (
+    <div role="radiogroup" aria-label="Cor do veículo" className="flex flex-wrap gap-1.5">
+      {CORES.map(([nome]) => (
+        <button type="button" key={nome} role="radio" aria-checked={valor === nome} id={idBase + nome}
+                onClick={()=>onChange(valor === nome ? '' : nome)}
+                className={'inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs transition ' + (valor === nome ? 'border-brand-600 bg-brand-600/15 font-semibold' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
+          <CorDot cor={nome} />{nome}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Próxima ficha livre entre os veículos que ainda estão no pátio.
+function proximaFicha(items){
+  const usadas = new Set(items.filter(i => !i.saida && i.ficha).map(i => i.ficha));
+  let n = 1; while(usadas.has(n)) n++;
+  return n;
+}
+
+// Modal acessível: foco entra no diálogo, Tab fica preso dentro dele e, ao
+// fechar, o foco volta para quem abriu.
+function useFocusTrap(ativo){
+  const ref = useRef(null);
+  useEffect(()=>{
+    if(!ativo) return;
+    const antes = document.activeElement;
+    const el = ref.current;
+    el?.focus({ preventScroll: true });
+    function onKey(e){
+      if(e.key !== 'Tab' || !el) return;
+      const f = [...el.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea,a[href],[tabindex]:not([tabindex="-1"])')]
+        .filter(x => x.offsetParent !== null);
+      if(!f.length) return;
+      const prim = f[0], ult = f[f.length - 1];
+      if(e.shiftKey && (document.activeElement === prim || document.activeElement === el)){ e.preventDefault(); ult.focus(); }
+      else if(!e.shiftKey && document.activeElement === ult){ e.preventDefault(); prim.focus(); }
+    }
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); antes?.focus?.({ preventScroll: true }); };
+  }, [ativo]);
+  return ref;
+}
+
+// "Pix copia e cola" (BR Code): confere o CRC e lê o valor fixo (campo 54), se houver.
+function lerBrCode(txt){
+  const t = (txt || '').trim();
+  if(!/^000201/.test(t) || t.length < 30) return null;
+  if(crc16(t.slice(0, -4)) !== t.slice(-4).toUpperCase()) return null;
+  let i = 0, valor = 0;
+  while(i + 4 <= t.length){
+    const id = t.slice(i, i + 2), n = Number(t.slice(i + 2, i + 4));
+    if(Number.isNaN(n)) break;
+    if(id === '54') valor = Number(t.slice(i + 4, i + 4 + n)) || 0;
+    i += 4 + n;
+  }
+  return { payload: t, valor };
+}
+
+// Lê o QR Code de uma foto: leitor nativo do aparelho, senão jsQR.
+async function lerQrDeImagem(dataUrl){
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  if('BarcodeDetector' in window){
+    try{
+      const r = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(img);
+      if(r[0]?.rawValue) return r[0].rawValue;
+    }catch{}
+  }
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const d = ctx.getImageData(0, 0, c.width, c.height);
+  return jsQR(d.data, d.width, d.height)?.data || null;
+}
+
 function fmtData(ms){ return new Date(ms).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' }); }
 function fmtDuracao(ini, fim){
   const min = Math.max(0, Math.floor(((fim || Date.now()) - ini) / 60000));
@@ -269,6 +360,7 @@ function resizeImageFile(file, maxDim = 1280, quality = 0.8){
 // Câmera ao vivo (getUserMedia) — usada só em computador (webcam) ou quando
 // o aparelho não tem câmera nativa acessível. Tela cheia, HD, zoom e flash.
 function CameraModal({onCapture, onFile, onClose, maxDim = 1280, quality = 0.8}){
+  const trapRef = useFocusTrap(true);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const [erro, setErro] = useState('');
@@ -353,7 +445,7 @@ function CameraModal({onCapture, onFile, onClose, maxDim = 1280, quality = 0.8})
 
   const btnRedondo = 'w-12 h-12 rounded-full inline-flex items-center justify-center backdrop-blur bg-black/40 text-white active:scale-95 transition';
   return (
-    <div className="fixed inset-0 z-[70] bg-black">
+    <div ref={trapRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Câmera" className="fixed inset-0 z-[70] bg-black outline-none">
       {erro
         ? <div className="absolute inset-0 text-white text-sm text-center p-6 grid gap-4 content-center justify-items-center">
             <div className="max-w-xs">{erro}</div>
@@ -488,7 +580,7 @@ async function parseErro(res, padrao){
 // --------- Componentes ---------
 function StatCard({icon, label, value, sub}){
   return (
-          <div className="group p-3 sm:p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 shadow-sm hover:shadow-md transition animate-fadeIn">
+          <div className="group h-full p-3 sm:p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 shadow-sm hover:shadow-md transition animate-fadeIn">
             <div className="flex items-center gap-2 sm:gap-3">
           <span className="inline-flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-brand-600/10 text-brand-700 dark:text-brand-300">
             <Icon name={icon} className="w-5 h-5" />
@@ -498,14 +590,14 @@ function StatCard({icon, label, value, sub}){
                 {/* text-[15px] no celular: "R$ 1.234,56" não cabia em text-lg
                     dentro de um card de 2 colunas e saía cortado. */}
                 <div className="text-[15px] sm:text-2xl font-semibold truncate">{value}</div>
-                {sub && <div className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 sm:mt-1">{sub}</div>}
+                {sub && <div className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 sm:mt-1 whitespace-pre-line leading-snug">{sub}</div>}
               </div>
             </div>
           </div>
   )
 }
 
-const ConfigCtx = React.createContext({ precos: {}, pix: {}, qrcodes: [] });
+const ConfigCtx = React.createContext({ precos: {}, pix: {}, qrcodes: [], isentos: [], patio: {} });
 
 function QrSvg({texto, className}){
   const qr = useMemo(() => {
@@ -527,6 +619,7 @@ function QrSvg({texto, className}){
 // Tela cheia para o cliente escanear: fundo branco, QR grande e valor em destaque.
 function QrTela({titulo, valor, texto, imagem, onClose}){
   const [copiado, setCopiado] = useState(false);
+  const ref = useFocusTrap(true);
   useEffect(()=>{
     const onKey = e => { if(e.key === 'Escape') onClose(); };
     const antes = document.body.style.overflow;
@@ -539,7 +632,7 @@ function QrTela({titulo, valor, texto, imagem, onClose}){
     catch{ alert('Não foi possível copiar neste aparelho.'); }
   }
   return (
-    <div className="fixed inset-0 z-[80] bg-white text-zinc-900 flex flex-col items-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={'QR Code Pix ' + (titulo || '')} className="fixed inset-0 z-[80] outline-none bg-white text-zinc-900 flex flex-col items-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
       <button type="button" onClick={onClose} aria-label="Fechar" className="self-end p-3 rounded-full bg-zinc-100 hover:bg-zinc-200"><Icon name="x" className="w-5 h-5" /></button>
       <div className="flex-1 w-full max-w-md flex flex-col items-center justify-center gap-3 text-center">
         {titulo && <div className="text-lg font-semibold">{titulo}</div>}
@@ -572,6 +665,9 @@ function QrPainel({cfg, salvarCfg}){
   const [valor, setValor] = useState('');
   const [origem, setOrigem] = useState('gerado');
   const [imagem, setImagem] = useState(null);
+  const [colado, setColado] = useState('');
+  const [editId, setEditId] = useState(null);
+  const [lendo, setLendo] = useState(false);
   const [erro, setErro] = useState('');
   const [mostrar, setMostrar] = useState(null);
   const temPix = !!(pix.chave || '').trim();
@@ -584,14 +680,45 @@ function QrPainel({cfg, salvarCfg}){
     salvarCfg('pix', { chave: chave.trim(), nome: nomeRec.trim(), cidade: cidade.trim() });
   }
   function textoDe(q){ return brCode({ chave: pix.chave, nome: pix.nome, cidade: pix.cidade, valor: q.valor }); }
+  function limparForm(){ setNome(''); setValor(''); setImagem(null); setColado(''); setErro(''); setEditId(null); setOrigem('gerado'); }
   function adicionar(e){
     e.preventDefault();
     if(!nome.trim()){ alert('Dê um nome ao QR Code (ex.: Carro R$ 20).'); return; }
     if(origem === 'gerado' && !temPix){ alert('Cadastre a chave Pix primeiro.'); return; }
     if(origem === 'imagem' && !imagem){ alert('Tire uma foto ou escolha a imagem do QR Code.'); return; }
-    const novo = { id: uuid(), nome: nome.trim(), valor: Number(valor) || 0, tipo: origem, imagem: origem === 'imagem' ? imagem : null };
-    salvarCfg('qrcodes', [...qrs, novo]);
-    setNome(''); setValor(''); setImagem(null); setErro('');
+    let payload = null;
+    if(origem === 'colado'){
+      const br = lerBrCode(colado);
+      if(!br){ alert('Código Pix inválido. Cole o "Pix copia e cola" completo, do jeito que o banco gerou.'); return; }
+      payload = br.payload;
+    }
+    const novo = { id: editId || uuid(), nome: nome.trim(), valor: Number(valor) || 0, tipo: origem,
+                   imagem: origem === 'imagem' ? imagem : null, payload };
+    salvarCfg('qrcodes', editId ? qrs.map(q => q.id === editId ? novo : q) : [...qrs, novo]);
+    limparForm();
+  }
+  function editar(q){
+    setEditId(q.id); setNome(q.nome); setValor(q.valor ? String(q.valor) : ''); setOrigem(q.tipo || 'gerado');
+    setImagem(q.imagem || null); setColado(q.payload || ''); setErro('');
+    document.getElementById('qr-nome')?.focus();
+  }
+  function aoColar(txt){
+    setColado(txt);
+    const br = lerBrCode(txt);
+    if(br?.valor && !valor) setValor(String(br.valor));
+  }
+  // Foto do QR: tenta LER o código (fica nítido em qualquer tela); se não der, guarda a imagem.
+  async function usarImagem(dataUrl){
+    setErro(''); setLendo(true);
+    try{
+      const lido = await lerQrDeImagem(dataUrl);
+      const br = lerBrCode(lido);
+      if(br){ setOrigem('colado'); aoColar(br.payload); setImagem(null); return; }
+      setImagem(dataUrl);
+      if(lido) setErro('O QR Code foi lido, mas não é um Pix. A imagem será guardada como está.');
+      else setErro('Não consegui ler o código da foto; a imagem será guardada como está.');
+    }catch{ setImagem(dataUrl); }
+    finally{ setLendo(false); }
   }
   function remover(q){
     if(!confirm('Remover o QR Code "' + q.nome + '"?')) return;
@@ -600,7 +727,7 @@ function QrPainel({cfg, salvarCfg}){
   async function escolherImagem(e){
     const f = e.target.files?.[0]; e.target.value = '';
     if(!f) return;
-    try{ setImagem(await resizeImageFile(f, 1200, 0.92)); setErro(''); }
+    try{ await usarImagem(await resizeImageFile(f, 1200, 0.92)); }
     catch(err){ setErro(err.message || 'Falha ao processar a imagem.'); }
   }
 
@@ -645,13 +772,13 @@ function QrPainel({cfg, salvarCfg}){
             <Icon name="qr-code" className="w-4 h-4" /> Mostrar QR
           </button>
         </div>
-        {!temPix && <div className="text-xs text-amber-700 dark:text-amber-300">Cadastre a chave Pix acima para gerar QR Codes.</div>}
+        {!temPix && <div className="text-xs text-orange-700 dark:text-orange-300">Cadastre a chave Pix acima para gerar QR Codes.</div>}
       </div>
 
       <form onSubmit={adicionar} className={cardCls + ' grid gap-3'}>
         <div>
-          <div className="font-semibold">Novo QR Code salvo</div>
-          <div className="text-sm text-zinc-500 dark:text-zinc-400">Atalhos com valor pronto (ex.: Carro, Moto, Evento) ou a foto de um QR Code que você já tem.</div>
+          <div className="font-semibold">{editId ? 'Editar QR Code' : 'Novo QR Code salvo'}</div>
+          <div className="text-sm text-zinc-500 dark:text-zinc-400">Atalhos com valor pronto (ex.: Carro, Moto, Evento), o "Pix copia e cola" do banco ou a foto de um QR Code que você já tem.</div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2">
@@ -665,24 +792,37 @@ function QrPainel({cfg, salvarCfg}){
           </div>
         </div>
         <div className="flex gap-2 flex-wrap text-sm">
-          {[['gerado','Gerar pela minha chave Pix'],['imagem','Usar foto/imagem do QR Code']].map(([v,l]) => (
+          {[['gerado','Gerar pela minha chave Pix'],['colado','Colar Pix copia e cola'],['imagem','Foto/imagem do QR Code']].map(([v,l]) => (
             <button type="button" key={v} onClick={()=>setOrigem(v)}
                     className={'px-3 py-2 rounded-xl border transition ' + (origem===v ? 'bg-brand-600 text-zinc-900 border-brand-600 font-semibold' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>{l}</button>
           ))}
         </div>
+        {origem === 'colado' && (
+          <div>
+            <label htmlFor="qr-colado" className="text-xs text-zinc-500 dark:text-zinc-400">Pix copia e cola</label>
+            <textarea id="qr-colado" rows={3} value={colado} onChange={e=>aoColar(e.target.value)} spellCheck={false} placeholder="000201..."
+                      className={inputCls + ' font-mono text-xs break-all'}/>
+            {colado && <div className={'text-xs mt-1 ' + (lerBrCode(colado) ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600')}>
+              {lerBrCode(colado) ? 'Código Pix válido' + (lerBrCode(colado).valor ? ' · valor fixo ' + formatBRL(lerBrCode(colado).valor) : ' · valor livre') : 'Código incompleto ou inválido'}</div>}
+          </div>
+        )}
         {origem === 'imagem' && (
           <div className="flex items-center gap-2 flex-wrap">
-            <BotaoFoto temFoto={!!imagem} onFoto={d=>{ setErro(''); setImagem(d); }} onErro={setErro}
+            <BotaoFoto temFoto={!!imagem} onFoto={usarImagem} onErro={setErro}
                        className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"/>
             <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
               <Icon name="image" className="w-4 h-4" /> Escolher imagem
               <input type="file" accept="image/*" className="hidden" onChange={escolherImagem}/>
             </label>
             {imagem && <img src={imagem} alt="Prévia do QR Code" className="w-16 h-16 rounded-lg object-contain bg-white border border-zinc-200"/>}
-            {erro && <div className="text-xs text-red-600">{erro}</div>}
+            {lendo && <div className="text-xs text-zinc-500">Lendo o QR Code…</div>}
+            {erro && <div className="text-xs text-orange-700 dark:text-orange-300">{erro}</div>}
           </div>
         )}
-        <div><button className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110"><Icon name="plus" className="w-4 h-4" />Salvar QR Code</button></div>
+        <div className="flex gap-2 flex-wrap">
+          <button className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110"><Icon name={editId ? 'check' : 'plus'} className="w-4 h-4" />{editId ? 'Salvar alterações' : 'Salvar QR Code'}</button>
+          {editId && <button type="button" onClick={limparForm} className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800">Cancelar edição</button>}
+        </div>
       </form>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -690,20 +830,21 @@ function QrPainel({cfg, salvarCfg}){
           <div className="lg:col-span-2 p-6 text-center rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/40 text-sm text-zinc-500 dark:text-zinc-400">Nenhum QR Code salvo ainda.</div>
         )}
         {qrs.map(q => {
-          const gerado = q.tipo !== 'imagem';
-          const texto = gerado && temPix ? textoDe(q) : null;
+          const gerado = q.tipo === 'gerado' || !q.tipo;
+          const texto = q.tipo === 'colado' ? q.payload : (gerado && temPix ? textoDe(q) : null);
           return (
             <div key={q.id} className="p-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 flex items-center gap-3">
               <button type="button" onClick={()=>setMostrar({ titulo: q.nome, valor: q.valor, texto, imagem: q.imagem })} disabled={gerado && !temPix}
                       aria-label={'Mostrar QR Code ' + q.nome} className="w-20 h-20 shrink-0 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-white disabled:opacity-40">
-                {gerado ? (texto ? <QrSvg texto={texto} className="w-full h-full"/> : <Icon name="qr-code" className="w-6 h-6 text-zinc-400" />) : <img src={q.imagem} alt="" className="w-full h-full object-contain"/>}
+                {q.tipo === 'imagem' ? <img src={q.imagem} alt="" className="w-full h-full object-contain"/> : (texto ? <QrSvg texto={texto} className="w-full h-full"/> : <Icon name="qr-code" className="w-6 h-6 text-zinc-400" />)}
               </button>
               <div className="flex-1 min-w-0">
                 <div className="font-semibold truncate">{q.nome}</div>
-                <div className="text-sm text-zinc-500 dark:text-zinc-400">{q.valor > 0 ? formatBRL(q.valor) : 'Valor livre'} · {gerado ? 'gerado pela chave' : 'imagem'}</div>
+                <div className="text-sm text-zinc-500 dark:text-zinc-400">{q.valor > 0 ? formatBRL(q.valor) : 'Valor livre'} · {gerado ? 'gerado pela chave' : q.tipo === 'colado' ? 'copia e cola' : 'imagem'}</div>
               </div>
               <button type="button" onClick={()=>setMostrar({ titulo: q.nome, valor: q.valor, texto, imagem: q.imagem })} disabled={gerado && !temPix}
                       className="shrink-0 px-3 py-2 rounded-xl bg-brand-600 text-zinc-900 text-sm font-semibold hover:brightness-110 disabled:opacity-40">Mostrar</button>
+              <button type="button" onClick={()=>editar(q)} title="Editar QR Code" aria-label={'Editar QR Code ' + q.nome} className="shrink-0 p-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800"><Icon name="pencil" className="w-5 h-5" /></button>
               <button type="button" onClick={()=>remover(q)} title="Remover QR Code" aria-label="Remover QR Code" className="shrink-0 p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
             </div>
           );
@@ -746,7 +887,7 @@ function PrecoDiaCard({cfg, salvarCfg}){
       </div>
       <div className="flex items-center gap-3 flex-wrap">
         <button className="px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110">Salvar preço do dia</button>
-        {pr.data && <span className={'text-xs ' + (velho ? 'text-amber-700 dark:text-amber-300' : 'text-zinc-500 dark:text-zinc-400')}>
+        {pr.data && <span className={'text-xs ' + (velho ? 'text-orange-700 dark:text-orange-300' : 'text-zinc-500 dark:text-zinc-400')}>
           {velho ? 'Definido em ' + pr.data.split('-').reverse().join('/') + ' — confirme os valores de hoje.' : 'Definido hoje.'}</span>}
       </div>
     </form>
@@ -772,15 +913,21 @@ function MassaPagarModal({alvos, onConfirmar, onClose}){
   const [sair, setSair] = useState(true);
   const pagaveis = alvos.filter(i => !i.pago && i.valor > 0);
   const total = pagaveis.reduce((s, i) => s + i.valor, 0);
+  const ref = useFocusTrap(true);
+  useEffect(()=>{
+    const onKey = e => { if(e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return (
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50" onMouseDown={e=>{ if(e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label="Pagamento em massa"
-           className="w-full sm:max-w-md bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] grid gap-4 animate-slideUp sm:animate-pop">
+      <div role="dialog" aria-modal="true" aria-label="Pagamento em massa" ref={ref} tabIndex={-1}
+           className="outline-none w-full sm:max-w-md bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] grid gap-4 animate-slideUp sm:animate-pop">
         <div>
           <div className="font-semibold text-lg">Marcar como pagos</div>
           <div className="text-sm text-zinc-500 dark:text-zinc-400">
             {pagaveis.length} veículo{pagaveis.length === 1 ? '' : 's'} · {formatBRL(total)} (valor previsto de cada um)
-            {alvos.length > pagaveis.length && <span className="block text-amber-700 dark:text-amber-300">{alvos.length - pagaveis.length} já pago(s) ou sem valor serão ignorados.</span>}
+            {alvos.length > pagaveis.length && <span className="block text-orange-700 dark:text-orange-300">{alvos.length - pagaveis.length} já pago(s) ou sem valor serão ignorados.</span>}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -799,7 +946,8 @@ function MassaPagarModal({alvos, onConfirmar, onClose}){
   );
 }
 
-function RelatorioCard({icon, titulo, total, pago, dinheiro, pix, semMetodo, troco, pend, itens, destaque}){
+function RelatorioCard({icon, titulo, t, destaque}){
+  const {total, pago, dinheiro, pix, semMetodo, troco, pend, itens, isentos} = t;
   const linha = (rotulo, valor, sub, cls='') => (
     <li className={'flex justify-between gap-3 ' + cls}>
       <span className={sub ? 'pl-4 text-zinc-500 dark:text-zinc-400' : ''}>{rotulo}</span>
@@ -815,12 +963,149 @@ function RelatorioCard({icon, titulo, total, pago, dinheiro, pix, semMetodo, tro
         {linha('Dinheiro', formatBRL(dinheiro), true)}
         {linha('Pix', formatBRL(pix), true)}
         {semMetodo > 0 && linha('Não informado', formatBRL(semMetodo), true)}
-        {troco > 0 && linha('Troco devolvido (já abatido)', formatBRL(troco), true, 'text-amber-700 dark:text-amber-300')}
+        {troco > 0 && linha('Troco devolvido (já abatido)', formatBRL(troco), true, 'text-sky-700 dark:text-sky-300')}
         {linha('Pendente', formatBRL(pend))}
         {linha('Veículos', itens)}
+        {isentos > 0 && linha('Isentos (cortesia)', isentos, true)}
       </ul>
     </div>
   )
+}
+
+// Totais de uma lista de veículos (Resumo e Relatórios usam a mesma conta).
+// Caixa por método = entregue naquele método MENOS o troco devolvido nele.
+function totais(lista){
+  const soma = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  const pagos = lista.filter(i => i.pago);
+  const pags = pagos.flatMap(i => i.pagamentos || []);
+  const trocoDinheiro = soma(pags, p => p.trocoDinheiro), trocoPix = soma(pags, p => p.trocoPix);
+  const metodo = m => soma(pags.filter(p => p.metodo === m), p => p.valor) - (m === 'dinheiro' ? trocoDinheiro : m === 'pix' ? trocoPix : 0);
+  return {
+    total: soma(lista, i => i.valor), pago: soma(pagos, i => i.valor),
+    dinheiro: metodo('dinheiro'), pix: metodo('pix'), semMetodo: metodo('nao_informado'),
+    troco: soma(pagos, i => somaTroco(i.pagamentos)), trocoDinheiro, trocoPix,
+    pend: soma(lista.filter(i => !i.pago), i => i.valor),
+    itens: lista.length, noPatio: lista.filter(i => !i.saida).length, isentos: lista.filter(i => i.isento).length,
+  };
+}
+
+const PERIODOS = [['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7d', '7 dias'], ['tudo', 'Tudo']];
+function diaISO(ms){ return new Date(ms).toLocaleDateString('sv-SE'); }
+function noPeriodo(item, periodo, data){
+  if(periodo === 'tudo') return true;
+  const d = diaISO(item.entrada);
+  if(periodo === 'data') return d === data;
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const ini = new Date(hoje);
+  if(periodo === 'ontem'){ ini.setDate(ini.getDate() - 1); return d === diaISO(ini); }
+  if(periodo === '7d'){ ini.setDate(ini.getDate() - 6); return item.entrada >= ini.getTime(); }
+  return d === diaISO(hoje);
+}
+
+// Colunas simples (uma série): toque/hover mostra o valor; tabela para leitura sem cor.
+function GraficoColunas({titulo, dados, formato = v => v, rotuloVazio}){
+  const [ativo, setAtivo] = useState(null);
+  const max = Math.max(0, ...dados.map(d => d.valor));
+  const totalG = dados.reduce((s, d) => s + d.valor, 0);
+  const passo = Math.ceil(dados.length / 8);
+  const sel = ativo != null ? dados[ativo] : null;
+  return (
+    <figure className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 min-w-0">
+      <figcaption className="flex items-baseline justify-between gap-2 mb-3">
+        <span className="font-semibold">{titulo}</span>
+        <span className="text-sm text-zinc-500 dark:text-zinc-400 tabular-nums">{sel ? sel.rotulo + ': ' + formato(sel.valor) : 'Total ' + formato(totalG)}</span>
+      </figcaption>
+      {max === 0 ? <div className="h-32 grid place-items-center text-sm text-zinc-500 dark:text-zinc-400">{rotuloVazio || 'Sem dados no período.'}</div> : (
+        <div className="flex items-end gap-[2px] h-32 border-b border-zinc-300 dark:border-zinc-700" onMouseLeave={()=>setAtivo(null)}>
+          {dados.map((d, i) => (
+            <button type="button" key={d.rotulo} aria-label={d.rotulo + ': ' + formato(d.valor)}
+                    onMouseEnter={()=>setAtivo(i)} onFocus={()=>setAtivo(i)} onClick={()=>setAtivo(i)}
+                    className="flex-1 h-full flex items-end min-w-0 outline-none group">
+              <span className={'w-full rounded-t-[4px] transition ' + (ativo === i ? 'bg-amber-700 dark:bg-amber-300' : 'bg-amber-600 dark:bg-amber-500 group-hover:brightness-110')}
+                    style={{ height: d.valor ? Math.max(2, d.valor / max * 100) + '%' : 0 }}/>
+            </button>
+          ))}
+        </div>
+      )}
+      {max > 0 && (
+        <div className="flex gap-[2px] mt-1 text-[10px] text-zinc-500 dark:text-zinc-400" aria-hidden="true">
+          {dados.map((d, i) => <span key={d.rotulo} className="flex-1 min-w-0 text-center overflow-visible whitespace-nowrap">{i % passo === 0 ? d.curto || d.rotulo : ''}</span>)}
+        </div>
+      )}
+      {max > 0 && (
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer text-zinc-500 dark:text-zinc-400 text-xs">Ver tabela</summary>
+          <table className="mt-2 w-full text-xs tabular-nums">
+            <tbody>{dados.filter(d => d.valor).map(d => <tr key={d.rotulo} className="border-t border-zinc-200 dark:border-zinc-800"><td className="py-1">{d.rotulo}</td><td className="py-1 text-right font-semibold">{formato(d.valor)}</td></tr>)}</tbody>
+          </table>
+        </details>
+      )}
+    </figure>
+  );
+}
+
+// Dinheiro x Pix: barra única dividida, com legenda e valores (identidade não depende só da cor).
+function GraficoMetodos({dinheiro, pix}){
+  const tot = dinheiro + pix;
+  const seg = [['Dinheiro', dinheiro, 'bg-emerald-600 dark:bg-emerald-500'], ['Pix', pix, 'bg-sky-600 dark:bg-sky-500']];
+  return (
+    <figure className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40">
+      <figcaption className="font-semibold mb-3">Arrecadado por forma de pagamento</figcaption>
+      {tot <= 0 ? <div className="text-sm text-zinc-500 dark:text-zinc-400">Nenhum pagamento no período.</div> : (
+        <>
+          <div className="flex gap-[2px] h-4" role="img" aria-label={seg.map(([n, v]) => n + ' ' + formatBRL(v)).join(', ')}>
+            {seg.filter(([, v]) => v > 0).map(([n, v, cls]) => <span key={n} title={n + ': ' + formatBRL(v)} className={'rounded-[4px] ' + cls} style={{ width: v / tot * 100 + '%' }}/>)}
+          </div>
+          <ul className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+            {seg.map(([n, v, cls]) => (
+              <li key={n} className="flex items-center gap-2 min-w-0">
+                <span className={'w-2.5 h-2.5 rounded-full shrink-0 ' + cls}></span>
+                <span className="truncate">{n}</span>
+                <span className="ml-auto font-semibold tabular-nums">{formatBRL(v)}</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">{Math.round(v / tot * 100)}%</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </figure>
+  );
+}
+
+function Relatorios({items}){
+  const [periodo, setPeriodo] = useState('hoje');
+  const [data, setData] = useState(hojeISO());
+  const lista = useMemo(() => items.filter(i => noPeriodo(i, periodo, data)), [items, periodo, data]);
+  const tCar = totais(lista.filter(i => i.tipo === 'carro'));
+  const tMoto = totais(lista.filter(i => i.tipo === 'moto'));
+  const tTot = totais(lista);
+  const porHora = Array.from({ length: 24 }, (_, h) => ({ rotulo: String(h).padStart(2, '0') + 'h', curto: String(h), valor: lista.filter(i => new Date(i.entrada).getHours() === h).length }));
+  const dias = [...new Set(lista.map(i => diaISO(i.entrada)))].sort().slice(-14);
+  const porDia = dias.map(d => ({ rotulo: d.split('-').reverse().join('/'), curto: d.slice(8) + '/' + d.slice(5, 7),
+    valor: lista.filter(i => i.pago && diaISO(i.entrada) === d).reduce((s, i) => s + i.valor, 0) }));
+  const chip = on => 'shrink-0 min-h-[40px] px-3 py-2 rounded-xl border text-sm transition ' + (on ? 'bg-brand-600 text-zinc-900 border-brand-600 font-semibold' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800');
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" role="group" aria-label="Período">
+        {PERIODOS.map(([id, l]) => <button type="button" key={id} aria-pressed={periodo === id} onClick={()=>setPeriodo(id)} className={chip(periodo === id)}>{l}</button>)}
+        <label className={chip(periodo === 'data') + ' inline-flex items-center gap-2'}>
+          <Icon name="calendar" className="w-4 h-4" />
+          <span className="sr-only">Escolher data</span>
+          <input type="date" value={data} max={hojeISO()} onChange={e=>{ setData(e.target.value); setPeriodo('data'); }} className="bg-transparent outline-none text-sm"/>
+        </label>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <GraficoColunas titulo="Entradas por hora" dados={porHora} formato={v => v + (v === 1 ? ' veículo' : ' veículos')} />
+        {dias.length > 1
+          ? <GraficoColunas titulo="Arrecadado por dia" dados={porDia} formato={formatBRL} />
+          : <GraficoMetodos dinheiro={tTot.dinheiro} pix={tTot.pix} />}
+        {dias.length > 1 && <div className="md:col-span-2"><GraficoMetodos dinheiro={tTot.dinheiro} pix={tTot.pix} /></div>}
+        <RelatorioCard icon="car" titulo="Carros" t={tCar} />
+        <RelatorioCard icon="motorbike" titulo="Motos" t={tMoto} />
+        <div className="md:col-span-2"><RelatorioCard icon="wallet" titulo="Total geral" t={tTot} destaque /></div>
+      </div>
+    </div>
+  );
 }
 
 function Splash(){
@@ -844,12 +1129,12 @@ function Tabs({tab, setTab}){
     {id:'sairam', label:'Saíram', icon:'log-out'},
   ];
   return (
-          <div className="flex w-full min-w-0 overflow-x-auto no-scrollbar gap-2 pb-1">
+          <>
             {tabs.map(t => (
-                    <button key={t.id}
+                    <button key={t.id} aria-pressed={tab===t.id}
                             onClick={() => setTab(t.id)}
                             className={
-                                    'shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl border transition ' +
+                                    'shrink-0 flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-2xl border text-sm transition ' +
                                     (tab===t.id
                                             ? 'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow'
                                             : 'bg-white/70 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')
@@ -858,7 +1143,7 @@ function Tabs({tab, setTab}){
                       <span>{t.label}</span>
                     </button>
             ))}
-          </div>
+          </>
   )
 }
 
@@ -869,12 +1154,12 @@ function PaymentFilter({paymentFilter, setPaymentFilter}){
     {id:'pendentes', label:'Pendentes', icon:'clock'},
   ];
   return (
-          <div className="flex w-full min-w-0 overflow-x-auto no-scrollbar gap-2 pb-1">
+          <>
             {filters.map(f => (
-                    <button key={f.id}
+                    <button key={f.id} aria-pressed={paymentFilter===f.id}
                             onClick={() => setPaymentFilter(f.id)}
                             className={
-                                    'shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl border transition ' +
+                                    'shrink-0 flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-2xl border text-sm transition ' +
                                     (paymentFilter===f.id
                                             ? 'bg-brand-600 text-zinc-900 font-semibold border-brand-600 shadow-glow'
                                             : 'bg-white/70 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')
@@ -883,7 +1168,7 @@ function PaymentFilter({paymentFilter, setPaymentFilter}){
                       <span>{f.label}</span>
                     </button>
             ))}
-          </div>
+          </>
   )
 }
 
@@ -952,7 +1237,7 @@ function PaymentSplitEditor({valorPrevisto, pagamentos, setPagamentos}){
 
                       {(l.trocos || []).map(t => (
                               <div key={t.id} className="flex items-center gap-2 pl-3 border-l-2 border-amber-300 dark:border-amber-700/60">
-                                <span className="text-[11px] text-amber-700 dark:text-amber-300 shrink-0">Troco</span>
+                                <span className="text-[11px] text-sky-700 dark:text-sky-300 shrink-0">Troco</span>
                                 <select value={t.tipo} onChange={e=>updateTroco(l.id,t.id,'tipo',e.target.value)}
                                         className="flex-1 min-w-[84px] px-2 py-2 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-white dark:bg-zinc-900 text-sm">
                                   <option value="">Escolha…</option>
@@ -972,7 +1257,7 @@ function PaymentSplitEditor({valorPrevisto, pagamentos, setPagamentos}){
                       ))}
                       {(l.trocos || []).length < 2 && (
                               <button type="button" onClick={()=>addTroco(l.id)}
-                                      className="justify-self-start inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300 hover:underline">
+                                      className="justify-self-start inline-flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:underline">
                                 <Icon name="plus" className="w-3 h-3" /> Troco
                               </button>
                       )}
@@ -985,14 +1270,14 @@ function PaymentSplitEditor({valorPrevisto, pagamentos, setPagamentos}){
               </button>
               <div className="flex items-center gap-2 flex-wrap">
                 {trocoTotal > 0 && (
-                        <span className="text-xs font-semibold px-2 py-1 rounded-lg text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-900/30">
+                        <span className="text-xs font-semibold px-2 py-1 rounded-lg text-orange-700 bg-orange-100 dark:text-orange-300 dark:bg-orange-900/30">
                           Troco {formatBRL(trocoTotal)}
                         </span>
                 )}
                 <span className="text-xs font-semibold px-2 py-1 rounded-lg text-zinc-700 bg-zinc-200 dark:text-zinc-200 dark:bg-zinc-700">
                   Recebido {formatBRL(liquido)}
                 </span>
-                <span className={'text-xs font-semibold px-2 py-1 rounded-lg '+(Math.abs(dif) < 0.01 ? 'text-emerald-700 bg-emerald-100 dark:text-emerald-300 dark:bg-emerald-900/30' : 'text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-900/30')}>
+                <span className={'text-xs font-semibold px-2 py-1 rounded-lg '+(Math.abs(dif) < 0.01 ? 'text-emerald-700 bg-emerald-100 dark:text-emerald-300 dark:bg-emerald-900/30' : 'text-orange-700 bg-orange-100 dark:text-orange-300 dark:bg-orange-900/30')}>
                   {Math.abs(dif) < 0.01 ? 'Igual ao previsto ✓' : ((dif > 0 ? '+' : '-') + formatBRL(Math.abs(dif)) + ' vs previsto')}
                 </span>
               </div>
@@ -1001,8 +1286,19 @@ function PaymentSplitEditor({valorPrevisto, pagamentos, setPagamentos}){
   )
 }
 
-function AddForm({onAdd, precos, onAjustes}){
+function AddForm({onAdd, precos, onAjustes, items}){
+  const cfg = useContext(ConfigCtx);
+  const fileiras = cfg.patio?.fileiras || [];
   const [placa, setPlaca] = useState('');
+  const [cor, setCor] = useState('');
+  const [fileira, setFileira] = useState('');
+  const [ficha, setFicha] = useState('');
+  const [cortesia, setCortesia] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  // Placa cadastrada como isenta em Ajustes: entra sem cobrança, com o motivo registrado.
+  const isentoCad = (cfg.isentos || []).find(x => normPlaca(x.placa) && normPlaca(x.placa) === normPlaca(placa));
+  const isento = !!isentoCad || cortesia;
+  const fichaSugerida = proximaFicha(items || []);
   const [tipo, setTipo] = useState('carro');
   const [valor, setValor] = useState('');
   const [pago, setPago] = useState(false);
@@ -1030,11 +1326,14 @@ function AddForm({onAdd, precos, onAjustes}){
   async function handleSubmit(e){
     e.preventDefault();
     if(!normPlaca(placa) || saving) return;
+    const motivoFinal = isentoCad ? isentoCad.motivo : motivo.trim();
+    if(isento && !motivoFinal){ alert('Informe o motivo da cortesia (ex.: vizinho, família).'); document.getElementById('add-motivo')?.focus(); return; }
+    const fichaFinal = ficha !== '' ? Number(ficha) : (cfg.patio?.fichaAuto ? fichaSugerida : null);
 
     let pagamentosFinal = [];
     let valorEnvio = Number(valor) || 0;
     let valorPrevisto = null;
-    if(pago){
+    if(pago && !isento){
       const r = finalizarPagamento(pagamentos, valor);
       if(r.erro){ alert(r.erro); return; }
       if(r.cancelado) return;
@@ -1047,11 +1346,16 @@ function AddForm({onAdd, precos, onAjustes}){
       id: uuid(),
       placa: normPlaca(placa),
       tipo,
-      valor: valorEnvio,
-      valorPrevisto,
-      pago,
-      pagamentos: pagamentosFinal,
-      entrada: Date.now()
+      valor: isento ? 0 : valorEnvio,
+      valorPrevisto: isento ? null : valorPrevisto,
+      pago: isento ? false : pago,
+      pagamentos: isento ? [] : pagamentosFinal,
+      entrada: Date.now(),
+      cor: cor || null,
+      fileira: fileira || null,
+      ficha: fichaFinal,
+      isento,
+      motivoIsencao: isento ? motivoFinal : null,
     };
 
     setSaving(true);
@@ -1062,6 +1366,8 @@ function AddForm({onAdd, precos, onAjustes}){
         setPago(false);
         setTipo('carro');
         setPagamentos([]);
+        setCor(''); setFicha(''); setCortesia(false); setMotivo('');
+        // a fileira fica: quem estaciona costuma encher uma fileira por vez
       }
     } finally {
       setSaving(false);
@@ -1086,31 +1392,77 @@ function AddForm({onAdd, precos, onAjustes}){
               </div>
               <div className="md:col-span-2">
                 <label htmlFor="add-valor" className="text-xs text-zinc-500 dark:text-zinc-400">Valor previsto (R$)</label>
-                <input id="add-valor" inputMode="decimal" value={valor} onChange={e=>{ setValor(e.target.value.replace(',','.')); setValorManual(true); }} type="number" step="0.01" min="0" placeholder="0,00"
+                <input id="add-valor" inputMode="decimal" value={isento ? '0' : valor} disabled={isento} onChange={e=>{ setValor(e.target.value.replace(',','.')); setValorManual(true); }} type="number" step="0.01" min="0" placeholder="0,00"
                        className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
                 {precos?.[tipo] ? (
-                  <button type="button" onClick={onAjustes} className={'mt-1 text-[11px] text-left hover:underline ' + (precos.data && precos.data !== hojeISO() ? 'text-amber-700 dark:text-amber-300' : 'text-zinc-500 dark:text-zinc-400')}>
+                  <button type="button" onClick={onAjustes} className={'mt-1 text-[11px] text-left hover:underline ' + (precos.data && precos.data !== hojeISO() ? 'text-orange-700 dark:text-orange-300' : 'text-zinc-500 dark:text-zinc-400')}>
                     Preço do dia: {formatBRL(precos[tipo])}{precos.data && precos.data !== hojeISO() ? ' (de ' + precos.data.split('-').reverse().join('/') + ' — confirmar)' : ''}
                   </button>
                 ) : (
                   <button type="button" onClick={onAjustes} className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 hover:underline">Definir preço do dia em Ajustes</button>
                 )}
               </div>
-              <div className="flex items-center gap-2 sm:col-span-2 md:col-span-3">
-                <input id="pago" type="checkbox" checked={pago} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-brand-600 accent-amber-500"/>
-                <label htmlFor="pago" className="text-sm">Pagamento recebido</label>
-              </div>
-              <div className="sm:col-span-2 md:col-span-2 flex justify-end">
-                <button disabled={saving} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110 active:scale-95 transition disabled:opacity-50">
-                  <Icon name="plus" className="w-4 h-4" />
-                  {saving ? 'Salvando…' : 'Adicionar'}
-                </button>
+              <div className="flex items-center gap-2 sm:col-span-2 md:col-span-5">
+                <input id="pago" type="checkbox" checked={pago && !isento} disabled={isento} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-brand-600 accent-amber-500"/>
+                <label htmlFor="pago" className={'text-sm' + (isento ? ' opacity-50' : '')}>Pagamento recebido</label>
               </div>
             </div>
 
-            {pago && (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-12 md:items-end">
+              <div className="md:col-span-3">
+                <label htmlFor="add-fileira" className="text-xs text-zinc-500 dark:text-zinc-400">Fileira</label>
+                {fileiras.length ? (
+                  <select id="add-fileira" value={fileira} onChange={e=>setFileira(e.target.value)}
+                          className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20">
+                    <option value="">—</option>
+                    {fileiras.map(f => <option key={f.id} value={f.nome}>{f.nome}</option>)}
+                  </select>
+                ) : (
+                  <button type="button" onClick={onAjustes} className="w-full mt-1 px-3 py-2 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 text-xs text-zinc-500 dark:text-zinc-400 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800">Criar fileiras em Ajustes</button>
+                )}
+              </div>
+              <div className="md:col-span-2">
+                <label htmlFor="add-ficha" className="text-xs text-zinc-500 dark:text-zinc-400">Ficha nº</label>
+                <input id="add-ficha" type="number" inputMode="numeric" min="1" step="1" value={ficha} onChange={e=>setFicha(e.target.value.replace(/\D/g, ''))}
+                       placeholder={cfg.patio?.fichaAuto ? String(fichaSugerida) : 'opcional'}
+                       className="w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
+                {!cfg.patio?.fichaAuto && <button type="button" onClick={()=>setFicha(String(fichaSugerida))} className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 hover:underline">Próxima livre: {fichaSugerida}</button>}
+              </div>
+              <div className="col-span-2 md:col-span-7">
+                {isentoCad ? (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-violet-500/10 text-violet-800 dark:text-violet-200 text-sm">
+                    <Icon name="heart-handshake" className="w-4 h-4 shrink-0" />
+                    <span className="min-w-0">Isento cadastrado: <b>{isentoCad.motivo}</b> — entra sem cobrança.</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <label className="inline-flex items-center gap-2 text-sm shrink-0">
+                      <input type="checkbox" checked={cortesia} onChange={e=>setCortesia(e.target.checked)} className="w-4 h-4 accent-violet-600"/>
+                      Cortesia (sem cobrança)
+                    </label>
+                    {cortesia && (
+                      <input id="add-motivo" value={motivo} onChange={e=>setMotivo(e.target.value)} maxLength={200} placeholder="Motivo (obrigatório): vizinho, família…" aria-label="Motivo da cortesia"
+                             className="flex-1 min-w-[12rem] px-3 py-2 rounded-xl border border-violet-300 dark:border-violet-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-violet-500/20"/>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">Cor (opcional)</div>
+              <CorPicker valor={cor} onChange={setCor} idBase="add-cor-" />
+            </div>
+
+            {pago && !isento && (
                     <PaymentSplitEditor valorPrevisto={Number(valor)||0} pagamentos={pagamentos} setPagamentos={setPagamentos} />
             )}
+            <div className="flex justify-end">
+              <button disabled={saving} className="w-full md:w-auto md:min-w-[12rem] inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110 active:scale-95 transition disabled:opacity-50">
+                <Icon name="plus" className="w-4 h-4" />
+                {saving ? 'Salvando…' : 'Adicionar'}
+              </button>
+            </div>
           </form>
   )
 }
@@ -1128,7 +1480,12 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
   const [tempPagamentos, setTempPagamentos] = useState([]);
   const [saving, setSaving] = useState(false);
   const snapshot = useRef('');
-  const dialogRef = useRef(null);
+  const dialogRef = useFocusTrap(editing);
+  const [tempCor, setTempCor] = useState(item.cor || '');
+  const [tempFileira, setTempFileira] = useState(item.fileira || '');
+  const [tempFicha, setTempFicha] = useState(item.ficha || '');
+  const [tempIsento, setTempIsento] = useState(!!item.isento);
+  const [tempMotivo, setTempMotivo] = useState(item.motivoIsencao || '');
   const [tempFoto, setTempFoto] = useState(item.foto || null);
   const [erroFoto, setErroFoto] = useState('');
   const [verFoto, setVerFoto] = useState(false);
@@ -1138,7 +1495,7 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
   const previstoItem = (item.pago && item.valorPrevisto != null) ? Number(item.valorPrevisto) : null;
 
   function estadoAtual(){
-    return JSON.stringify({ tempPlaca, tempTipo, tempValor, tempPago, tempPagamentos, tempFoto });
+    return JSON.stringify({ tempPlaca, tempTipo, tempValor, tempPago, tempPagamentos, tempFoto, tempCor, tempFileira, tempFicha, tempIsento, tempMotivo });
   }
 
   // Abre o popup sempre a partir do estado atual do veículo. Um veículo já
@@ -1156,8 +1513,11 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
     setTempPago(item.pago);
     setTempPagamentos(pagamentos);
     setTempFoto(item.foto || null);
+    setTempCor(item.cor || ''); setTempFileira(item.fileira || ''); setTempFicha(item.ficha || '');
+    setTempIsento(!!item.isento); setTempMotivo(item.motivoIsencao || '');
     setErroFoto('');
-    snapshot.current = JSON.stringify({ tempPlaca: placa, tempTipo: tipo, tempValor: valor, tempPago: item.pago, tempPagamentos: pagamentos, tempFoto: item.foto || null });
+    snapshot.current = JSON.stringify({ tempPlaca: placa, tempTipo: tipo, tempValor: valor, tempPago: item.pago, tempPagamentos: pagamentos, tempFoto: item.foto || null,
+      tempCor: item.cor || '', tempFileira: item.fileira || '', tempFicha: item.ficha || '', tempIsento: !!item.isento, tempMotivo: item.motivoIsencao || '' });
     setEditing(true);
   }
 
@@ -1180,8 +1540,6 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
     };
   });
 
-  // Leva o foco para o popup ao abrir (leitor de tela e teclado).
-  useEffect(()=>{ if(editing) dialogRef.current?.focus({ preventScroll: true }); }, [editing]);
 
   function togglePago(checked){
     setTempPago(checked);
@@ -1196,11 +1554,12 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
   async function salvar(){
     if(saving) return;
     if(!normPlaca(tempPlaca)){ alert('Informe a placa.'); return; }
+    if(tempIsento && !tempMotivo.trim()){ alert('Informe o motivo da cortesia.'); return; }
     const valorNum = Number(tempValor) || 0;
     let pagamentosFinal = [];
     let valorEnvio = valorNum;
     let valorPrevisto = null;
-    if(tempPago){
+    if(tempPago && !tempIsento){
       const r = finalizarPagamento(tempPagamentos, valorNum);
       if(r.erro){ alert(r.erro); return; }
       if(r.cancelado) return;
@@ -1213,11 +1572,16 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
       await onUpdate(item.id, {
         placa: normPlaca(tempPlaca),
         tipo: tempTipo,
-        valor: valorEnvio,
-        valorPrevisto,
-        pago: tempPago,
-        pagamentos: pagamentosFinal,
+        valor: tempIsento ? 0 : valorEnvio,
+        valorPrevisto: tempIsento ? null : valorPrevisto,
+        pago: tempIsento ? false : tempPago,
+        pagamentos: tempIsento ? [] : pagamentosFinal,
         foto: tempFoto || '', // '' = sem foto / remover
+        cor: tempCor,          // '' = sem cor
+        fileira: tempFileira,  // '' = sem fileira
+        ficha: tempFicha === '' ? 0 : Number(tempFicha), // 0 = sem ficha
+        isento: tempIsento,
+        motivoIsencao: tempIsento ? tempMotivo.trim() : null,
       });
       setEditing(false);
     } finally {
@@ -1242,7 +1606,16 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
           </span>
           )}
               <div className="flex-1 min-w-0">
-                <div className="font-semibold tracking-wide">{formatPlaca(item.placa)}</div>
+                <div className="font-semibold tracking-wide flex items-center gap-1.5 min-w-0">
+                  <CorDot cor={item.cor} />
+                  <span className="truncate">{formatPlaca(item.placa)}</span>
+                  {(item.fileira || item.ficha) && (
+                    <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-[11px] font-semibold tracking-normal text-zinc-700 dark:text-zinc-200">
+                      <Icon name="map-pin" size={12} className="w-3 h-3" />
+                      {[item.fileira && 'Fil. ' + item.fileira, item.ficha && 'Ficha ' + item.ficha].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-zinc-500 dark:text-zinc-400">{fmtData(item.entrada)} · {item.saida ? 'ficou ' + fmtDuracao(item.entrada, item.saida) : 'há ' + fmtDuracao(item.entrada)}</div>
               </div>
               <button type="button" onClick={()=>onUpdate(item.id, { saida: item.saida ? 0 : Date.now() })}
@@ -1258,8 +1631,9 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
                 numa linha separada quando o texto do status é grande (pagamento
                 dividido + troco). */}
             <div className="mt-2 flex items-start justify-between gap-3 flex-wrap">
-              <div className={"text-sm font-medium min-w-0 "+(item.pago?'text-emerald-600 dark:text-emerald-400':'text-amber-600 dark:text-amber-400')}>
-                {item.pago
+              <div className={"text-sm font-medium min-w-0 "+(item.isento ? 'text-violet-700 dark:text-violet-300' : item.pago?'text-emerald-600 dark:text-emerald-400':'text-orange-600 dark:text-orange-400')}>
+ {item.isento ? <span className="inline-flex items-center gap-1"><Icon name="heart-handshake" size={16} className="w-4 h-4" />Isento · {item.motivoIsencao}</span>
+                        : item.pago
                         ? ('Pago (' + (item.pagamentos||[]).map(p => metodoLabel(p.metodo) + ' ' + formatBRL(p.valor)).join(' + ')
                                 + (trocoLinha > 0 ? ' · troco ' + formatBRL(trocoLinha) : '') + ')')
                         : 'Pendente'}
@@ -1271,13 +1645,13 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
                 <div className="text-lg font-semibold">{formatBRL(item.valor)}</div>
                 <div className="flex items-center gap-1">
                   {!item.pago && temPixCfg && item.valor > 0 && (
-                    <button type="button" onClick={()=>setVerQr(true)} title="Mostrar QR Code Pix" aria-label="Mostrar QR Code Pix" className="p-2.5 sm:p-2 rounded-xl transition hover:bg-zinc-100 dark:hover:bg-zinc-800"><Icon name="qr-code" className="w-5 h-5" /></button>
+                    <button type="button" onClick={()=>setVerQr(true)} title="Mostrar QR Code Pix" aria-label="Mostrar QR Code Pix" className="p-2.5 rounded-xl transition hover:bg-zinc-100 dark:hover:bg-zinc-800"><Icon name="qr-code" className="w-5 h-5" /></button>
                   )}
                   <button onClick={abrirEditor} title={item.pago ? 'Editar veículo / pagamento' : 'Confirmar pagamento / editar'} aria-label={item.pago ? 'Editar veículo ou pagamento' : 'Confirmar pagamento ou editar'}
-                          className="p-2.5 sm:p-2 rounded-xl transition hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                          className="p-2.5 rounded-xl transition hover:bg-zinc-100 dark:hover:bg-zinc-800">
                     <Icon name={item.pago ? 'pencil' : 'badge-check'} className="w-5 h-5" />
                   </button>
-                  <button onClick={()=>onDelete(item.id)} title="Remover" aria-label="Remover" className="p-2.5 sm:p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
+                  <button onClick={()=>onDelete(item.id)} title="Remover" aria-label="Remover" className="p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
                 </div>
               </div>
             </div>
@@ -1294,7 +1668,7 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
                             <div className="text-xs text-zinc-500 dark:text-zinc-400">Entrada {fmtData(item.entrada)}</div>
                           </div>
                           <button type="button" onClick={tentarFechar} title="Fechar (Esc)" aria-label="Fechar (Esc)"
-                                  className="shrink-0 p-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                                  className="shrink-0 p-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800">
                             <Icon name="x" className="w-5 h-5" />
                           </button>
                         </div>
@@ -1319,6 +1693,34 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
                             </div>
                           </div>
 
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label htmlFor={'ed-fil-'+item.id} className="text-xs text-zinc-500 dark:text-zinc-400">Fileira</label>
+                              <select id={'ed-fil-'+item.id} value={tempFileira} onChange={e=>setTempFileira(e.target.value)} className={fieldCls}>
+                                <option value="">—</option>
+                                {(cfg.patio?.fileiras || []).map(f => <option key={f.id} value={f.nome}>{f.nome}</option>)}
+                                {tempFileira && !(cfg.patio?.fileiras || []).some(f => f.nome === tempFileira) && <option value={tempFileira}>{tempFileira}</option>}
+                              </select>
+                            </div>
+                            <div>
+                              <label htmlFor={'ed-ficha-'+item.id} className="text-xs text-zinc-500 dark:text-zinc-400">Ficha nº</label>
+                              <input id={'ed-ficha-'+item.id} type="number" inputMode="numeric" min="1" value={tempFicha} onChange={e=>setTempFicha(e.target.value.replace(/\D/g, ''))} className={fieldCls}/>
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">Cor</div>
+                            <CorPicker valor={tempCor} onChange={setTempCor} idBase={'ed-cor-' + item.id + '-'} />
+                          </div>
+
+                          <div className="grid gap-2">
+                            <label className="flex items-center gap-2 text-sm">
+                              <input type="checkbox" checked={tempIsento} onChange={e=>setTempIsento(e.target.checked)} className="w-4 h-4 accent-violet-600"/>
+                              Cortesia / isento (sem cobrança)
+                            </label>
+                            {tempIsento && <input value={tempMotivo} onChange={e=>setTempMotivo(e.target.value)} maxLength={200} placeholder="Motivo (obrigatório)" aria-label="Motivo da isenção" className={fieldCls + ' mt-0'}/>}
+                          </div>
+
                           <div className="flex items-center gap-3 flex-wrap">
                             <BotaoFoto temFoto={!!tempFoto} onFoto={d=>{ setErroFoto(''); setTempFoto(d); }} onErro={setErroFoto}
                                        className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"/>
@@ -1331,12 +1733,12 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
                             {erroFoto && <div className="text-xs text-red-600">{erroFoto}</div>}
                           </div>
 
-                          <label className="flex items-center gap-2 text-sm">
+                          {!tempIsento && <label className="flex items-center gap-2 text-sm">
                             <input type="checkbox" checked={tempPago} onChange={e=>togglePago(e.target.checked)} className="w-4 h-4 rounded border-zinc-300 text-brand-600 accent-amber-500"/>
                             Pagamento recebido
-                          </label>
+                          </label>}
 
-                          {tempPago && (
+                          {tempPago && !tempIsento && (
                                   <PaymentSplitEditor valorPrevisto={Number(tempValor)||0} pagamentos={tempPagamentos} setPagamentos={setTempPagamentos} />
                           )}
 
@@ -1362,19 +1764,21 @@ function Row({item, onUpdate, onDelete, modoSel, sel, onToggle}){
   )
 }
 
-function filtrarItens(items, search, tab, paymentFilter){
+// Busca por placa ou pelo número da ficha; isento conta como resolvido (não pendente).
+function filtrarItens(items, search, tab, paymentFilter, fileira = ''){
   const busca = normPlaca(search);
   return items.filter(it =>
           (tab==='sairam' ? !!it.saida : (!it.saida && (tab==='todos' || it.tipo===tab))) &&
-          normPlaca(it.placa).includes(busca) &&
+          (normPlaca(it.placa).includes(busca) || (/^\d+$/.test(busca) && String(it.ficha || '') === busca)) &&
+          (!fileira || it.fileira === fileira) &&
           (paymentFilter==='todos' ||
-                  (paymentFilter==='pagos' && it.pago) ||
-                  (paymentFilter==='pendentes' && !it.pago))
+                  (paymentFilter==='pagos' && (it.pago || it.isento)) ||
+                  (paymentFilter==='pendentes' && !it.pago && !it.isento))
   );
 }
 
-function List({items, search, tab, paymentFilter, ...handlers}){
-  const filtered = filtrarItens(items, search, tab, paymentFilter);
+function List({items, search, tab, paymentFilter, fileira, ...handlers}){
+  const filtered = filtrarItens(items, search, tab, paymentFilter, fileira);
 
   return (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -1477,7 +1881,7 @@ function BlacklistRow({item, onDelete}){
               <div className="text-xs text-zinc-500 dark:text-zinc-400">{fmtData(item.criadoEm)}</div>
             </div>
             <button onClick={()=>onDelete(item.id)} title="Remover da blacklist" aria-label="Remover da blacklist"
-                    className="shrink-0 p-2.5 sm:p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
+                    className="shrink-0 p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
           </div>
   )
 }
@@ -1548,10 +1952,122 @@ function BottomNav({navId, irPara}){
   )
 }
 
-function ConfigPainel({theme, setTheme, items, loadItems, clearAll, cfg, salvarCfg}){
+const cardAj = 'p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40 grid gap-3';
+const campoAj = 'w-full mt-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20';
+
+function IsentosCard({cfg, salvarCfg}){
+  const lista = cfg.isentos || [];
+  const [placa, setPlaca] = useState('');
+  const [motivo, setMotivo] = useState('');
+  function adicionar(e){
+    e.preventDefault();
+    const p = normPlaca(placa);
+    if(!p || !motivo.trim()){ alert('Informe a placa e quem é (ex.: Família — João).'); return; }
+    if(lista.some(x => normPlaca(x.placa) === p)){ alert('Essa placa já está na lista.'); return; }
+    salvarCfg('isentos', [...lista, { id: uuid(), placa: p, motivo: motivo.trim() }]);
+    setPlaca(''); setMotivo('');
+  }
+  return (
+    <form onSubmit={adicionar} className={cardAj}>
+      <div>
+        <div className="font-semibold flex items-center gap-2"><Icon name="heart-handshake" className="w-5 h-5" />Isentos e cortesia</div>
+        <div className="text-sm text-zinc-500 dark:text-zinc-400">Família, vizinhos e convidados entram sem cobrança, com o motivo registrado — ninguém confunde com erro de caixa.</div>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:items-end">
+        <div className="sm:col-span-3">
+          <label htmlFor="is-placa" className="text-xs text-zinc-500 dark:text-zinc-400">Placa</label>
+          <input id="is-placa" value={placa} onChange={handlePlaca(setPlaca)} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="ABC1D23" className={campoAj + ' uppercase tracking-wide'}/>
+        </div>
+        <div className="sm:col-span-6">
+          <label htmlFor="is-motivo" className="text-xs text-zinc-500 dark:text-zinc-400">Quem é / motivo</label>
+          <input id="is-motivo" value={motivo} onChange={e=>setMotivo(e.target.value)} maxLength={200} placeholder="Ex.: Vizinho — Seu Carlos" className={campoAj}/>
+        </div>
+        <div className="sm:col-span-3"><button className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110"><Icon name="plus" className="w-4 h-4" />Adicionar</button></div>
+      </div>
+      {lista.length > 0 && (
+        <ul className="grid gap-2">
+          {lista.map(x => (
+            <li key={x.id} className="flex items-center gap-3 p-2 pl-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
+              <span className="font-semibold tracking-wide shrink-0">{formatPlaca(x.placa)}</span>
+              <span className="text-sm text-zinc-600 dark:text-zinc-300 flex-1 min-w-0 truncate">{x.motivo}</span>
+              <button type="button" onClick={()=>{ if(confirm('Tirar ' + formatPlaca(x.placa) + ' dos isentos?')) salvarCfg('isentos', lista.filter(y => y.id !== x.id)); }}
+                      aria-label={'Remover ' + formatPlaca(x.placa) + ' dos isentos'} className="shrink-0 p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600"><Icon name="trash-2" className="w-5 h-5" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </form>
+  );
+}
+
+// Fileiras do pátio: nome livre e ordem definida pelo operador. Renomear
+// também atualiza os veículos que estão no pátio naquela fileira.
+function FileirasCard({cfg, salvarCfg, items, onUpdate}){
+  const patio = cfg.patio || {};
+  const salvas = patio.fileiras || [];
+  const [lista, setLista] = useState(salvas);
+  const [nova, setNova] = useState('');
+  useEffect(()=>{ setLista(salvas); }, [JSON.stringify(salvas)]);
+  const mudou = JSON.stringify(lista) !== JSON.stringify(salvas);
+  function mover(i, d){ const l = [...lista]; [l[i], l[i + d]] = [l[i + d], l[i]]; setLista(l); }
+  function adicionar(e){
+    e.preventDefault();
+    const n = nova.trim();
+    if(!n) return;
+    if(lista.some(f => f.nome.toLowerCase() === n.toLowerCase())){ alert('Já existe uma fileira com esse nome.'); return; }
+    setLista([...lista, { id: uuid(), nome: n }]); setNova('');
+  }
+  async function salvar(){
+    const limpa = lista.map(f => ({ ...f, nome: f.nome.trim() })).filter(f => f.nome);
+    if(new Set(limpa.map(f => f.nome.toLowerCase())).size !== limpa.length){ alert('Há fileiras com o mesmo nome.'); return; }
+    await salvarCfg('patio', { ...patio, fileiras: limpa });
+    for(const f of limpa){
+      const antiga = salvas.find(x => x.id === f.id);
+      if(antiga && antiga.nome !== f.nome){
+        for(const i of items.filter(i => !i.saida && i.fileira === antiga.nome)) onUpdate(i.id, { fileira: f.nome });
+      }
+    }
+  }
+  return (
+    <div className={cardAj}>
+      <div>
+        <div className="font-semibold flex items-center gap-2"><Icon name="map-pin" className="w-5 h-5" />Fileiras do pátio e fichas</div>
+        <div className="text-sm text-zinc-500 dark:text-zinc-400">Dê o nome que quiser (A, B, Portão, Fundo…) e coloque na ordem do seu pátio. Aparece junto da placa para achar o carro.</div>
+      </div>
+      {lista.length > 0 && (
+        <ol className="grid gap-2">
+          {lista.map((f, i) => (
+            <li key={f.id} className="flex items-center gap-2">
+              <span className="w-6 text-center text-xs text-zinc-500 tabular-nums shrink-0">{i + 1}</span>
+              <input value={f.nome} maxLength={40} aria-label={'Nome da fileira ' + (i + 1)} onChange={e=>setLista(lista.map(x => x.id === f.id ? { ...x, nome: e.target.value } : x))}
+                     className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
+              <button type="button" disabled={i === 0} onClick={()=>mover(i, -1)} aria-label={'Subir ' + f.nome} className="p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 disabled:opacity-30"><Icon name="arrow-up" className="w-4 h-4" /></button>
+              <button type="button" disabled={i === lista.length - 1} onClick={()=>mover(i, 1)} aria-label={'Descer ' + f.nome} className="p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 disabled:opacity-30"><Icon name="arrow-down" className="w-4 h-4" /></button>
+              <button type="button" onClick={()=>setLista(lista.filter(x => x.id !== f.id))} aria-label={'Remover ' + f.nome} className="p-2.5 rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"><Icon name="trash-2" className="w-4 h-4" /></button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <form onSubmit={adicionar} className="flex gap-2">
+        <input value={nova} onChange={e=>setNova(e.target.value)} maxLength={40} placeholder={lista.length ? 'Nova fileira' : 'Ex.: A'} aria-label="Nova fileira"
+               className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
+        <button className="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800"><Icon name="plus" className="w-4 h-4" />Adicionar</button>
+      </form>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={!!patio.fichaAuto} onChange={e=>salvarCfg('patio', { ...patio, fileiras: salvas, fichaAuto: e.target.checked })} className="w-4 h-4 accent-amber-500"/>
+        Numerar fichas sozinho (próximo número livre) — para quem entrega cartãozinho
+      </label>
+      {mudou && <div><button type="button" onClick={salvar} className="px-4 py-2 rounded-xl bg-brand-600 text-zinc-900 font-semibold hover:brightness-110">Salvar fileiras</button></div>}
+    </div>
+  );
+}
+
+function ConfigPainel({theme, setTheme, items, loadItems, clearAll, cfg, salvarCfg, onUpdate}){
   return (
           <div className="grid grid-cols-1 gap-4">
             <PrecoDiaCard cfg={cfg} salvarCfg={salvarCfg} />
+            <FileirasCard cfg={cfg} salvarCfg={salvarCfg} items={items} onUpdate={onUpdate} />
+            <IsentosCard cfg={cfg} salvarCfg={salvarCfg} />
             <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/40">
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
@@ -1664,10 +2180,11 @@ const [loading, setLoading] = useState(true);
 const [tab, setTab] = useState('todos');
 const [search, setSearch] = useState('');
 const [paymentFilter, setPaymentFilter] = useState('todos');
+const [filtroFileira, setFiltroFileira] = useState('');
 
   // Configurações compartilhadas (preço do dia, Pix, QR Codes): servidor + cópia local.
   const [cfg, setCfg] = useState(() => {
-    const base = { precos: {}, pix: {}, qrcodes: [] };
+    const base = { precos: {}, pix: {}, qrcodes: [], isentos: [], patio: {} };
     try { return { ...base, ...JSON.parse(localStorage.getItem('cfg') || '{}') }; } catch { return base; }
   });
   function persistirCfgLocal(c){ try { localStorage.setItem('cfg', JSON.stringify(c)); } catch {} }
@@ -1677,7 +2194,7 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
       if(!res.ok) return;
       const mapa = await res.json();
       const lidos = {};
-      for(const k of ['precos', 'pix', 'qrcodes']){
+      for(const k of ['precos', 'pix', 'qrcodes', 'isentos', 'patio']){
         if(mapa[k]) { try { lidos[k] = JSON.parse(mapa[k]); } catch {} }
       }
       setCfg(prev => { const novo = { ...prev, ...lidos }; persistirCfgLocal(novo); return novo; });
@@ -1695,6 +2212,25 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
       alert('Salvo só neste aparelho: não foi possível sincronizar com o servidor.');
     }
   }
+
+  // Desfazer: a exclusão só vai ao servidor depois de alguns segundos. Até lá
+  // o item fica escondido (também das recargas vindas de outro aparelho).
+  const ocultos = useRef(new Set());
+  const pendenteDesfazer = useRef(null);
+  const [aviso, setAviso] = useState(null);
+  function oferecerDesfazer(texto, aoDesfazer, aoConfirmar){
+    if(pendenteDesfazer.current){ clearTimeout(pendenteDesfazer.current.t); pendenteDesfazer.current.confirmar(); }
+    const fim = () => { pendenteDesfazer.current = null; setAviso(null); };
+    const t = setTimeout(() => { fim(); aoConfirmar(); }, 5000);
+    pendenteDesfazer.current = { t, confirmar: aoConfirmar };
+    setAviso({ texto, desfazer: () => { clearTimeout(t); fim(); aoDesfazer(); } });
+  }
+  // App fechado durante a janela de desfazer: confirma na hora (o fetch keepalive termina mesmo assim).
+  useEffect(()=>{
+    const flush = () => { if(pendenteDesfazer.current){ clearTimeout(pendenteDesfazer.current.t); pendenteDesfazer.current.confirmar(); pendenteDesfazer.current = null; } };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
 
   // Seleção em massa (saída/pagamento de vários de uma vez).
   const [modoSel, setModoSel] = useState(false);
@@ -1763,7 +2299,21 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
         if(jaConectou) agendarReload(true);
         jaConectou = true;
       });
-      src.addEventListener('atualizacao', ()=> agendarReload(false));
+      // Evento com o próprio veículo: aplica na hora, sem baixar a lista inteira
+      // (que traz as fotos). Outros avisos (blacklist, ajustes) recarregam.
+      src.addEventListener('atualizacao', e => {
+        let m = null;
+        try { m = JSON.parse(e.data); } catch {}
+        if(m && m.tipo === 'auto' && m.dados){
+          if(m.acao === 'removido') setItems(prev => prev.filter(i => i.id !== m.dados.id));
+          else if(m.acao === 'salvo' && !ocultos.current.has(m.dados.id)){
+            const it = migrateItem(m.dados);
+            setItems(prev => prev.some(i => i.id === it.id) ? prev.map(i => i.id === it.id ? it : i) : [it, ...prev]);
+          }
+          return;
+        }
+        agendarReload(false);
+      });
 
       src.onerror = ()=>{
         src.close();
@@ -1789,7 +2339,7 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
         loadItems({ silent: true });
         loadBlacklist();
         loadConfig();
-      }, 350);
+      }, 120);
     }
 
     // Celular/WebView volta do segundo plano: o stream pode ter morrido sem
@@ -1823,7 +2373,7 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
       const data = await res.json();
       // API devolve { automoveis: [...], total } (AutoListResponse)
       const lista = Array.isArray(data) ? data : (data.automoveis || []);
-      setItems(lista.map(migrateItem));
+      setItems(lista.map(migrateItem).filter(i => !ocultos.current.has(i.id)));
     } catch (err) {
       // Sem aviso ao usuário (ex.: servidor acordando): tenta de novo sozinho.
       console.error('Falha ao carregar dados:', err);
@@ -1841,6 +2391,9 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
       alert('A placa ' + formatPlaca(placaNova) + ' já está cadastrada.');
       return false;
     }
+
+    if(novo.ficha && items.some(i => !i.saida && i.ficha === novo.ficha)
+            && !confirm('A ficha ' + novo.ficha + ' já está com outro veículo no pátio. Usar mesmo assim?')) return false;
 
     // A blacklist NÃO bloqueia a entrada: o veículo pode voltar a usar o
     // estacionamento. Só avisa o operador do que aconteceu antes, com data,
@@ -1867,8 +2420,8 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
       });
       if (!res.ok) throw new Error(await parseErro(res, 'Erro ao adicionar'));
       const saved = await res.json();
-      marcarAcaoLocal();
-      setItems(prev => [migrateItem(saved), ...prev]);
+      // o evento do servidor pode chegar antes desta resposta: não duplica
+      setItems(prev => [migrateItem(saved), ...prev.filter(i => i.id !== saved.id)]);
       return true;
     } catch (err) {
       alert(err.message || 'Erro ao adicionar');
@@ -1892,7 +2445,6 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
     // Otimista: aplica na tela na hora e concilia com a resposta do servidor
     // (ou desfaz se der erro). A ida ao Render+Supabase não trava a UI.
     const anterior = items;
-    marcarAcaoLocal();
     setItems(prev => prev.map(i => i.id === id ? migrateItem(updated) : i));
     try {
       const res = await fetch(API_BASE + '/' + id, {
@@ -1911,24 +2463,25 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
 
   async function removeItem(id){
     const alvo = items.find(i => i.id === id);
-    if(alvo && !confirm('Remover o veículo ' + formatPlaca(alvo.placa) + '?')) return;
-    // Otimista: some da tela imediatamente; se o servidor recusar, volta.
-    const anterior = items;
-    marcarAcaoLocal();
+    if(!alvo) return;
+    ocultos.current.add(id);
     setItems(prev => prev.filter(i => i.id !== id));
-    try {
-      const res = await fetch(API_BASE + '/' + id, { method: 'DELETE' });
-      if (!res.ok && res.status !== 204) throw new Error(await parseErro(res, 'Erro ao remover'));
-    } catch (err) {
-      setItems(anterior);
-      alert(err.message || 'Erro ao remover');
-    }
+    const voltar = () => { ocultos.current.delete(id); setItems(prev => prev.some(i => i.id === id) ? prev : [alvo, ...prev]); };
+    oferecerDesfazer('Veículo ' + formatPlaca(alvo.placa) + ' removido', voltar, async () => {
+      try {
+        const res = await fetch(API_BASE + '/' + id, { method: 'DELETE', keepalive: true });
+        if (!res.ok && res.status !== 204 && res.status !== 404) throw new Error(await parseErro(res, 'Erro ao remover'));
+        ocultos.current.delete(id);
+      } catch (err) {
+        voltar();
+        alert(err.message || 'Erro ao remover');
+      }
+    });
   }
 
   async function clearAll(){
     if(!confirm('Apagar TODOS os veículos? Esta ação não pode ser desfeita.')) return;
     const anterior = items;
-    anterior.forEach(marcarAcaoLocal);
     setItems([]);
     try {
       await Promise.all(anterior.map(item => fetch(API_BASE + '/' + item.id, { method: 'DELETE' })));
@@ -1942,7 +2495,7 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
     try {
       const res = await fetch(API_ROOT + '/Blacklist');
       if (!res.ok) throw new Error(await parseErro(res, 'Falha ao carregar blacklist'));
-      setBlacklist(await res.json());
+      setBlacklist((await res.json()).filter(b => !ocultos.current.has(b.id)));
     } catch (err) {
       console.error('Falha ao carregar blacklist:', err);
     }
@@ -1966,20 +2519,24 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
 
   async function removeBlacklistEntry(id){
     const alvo = blacklist.find(i => i.id === id);
-    if(alvo && !confirm('Remover ' + formatPlaca(alvo.placa) + ' da blacklist?')) return;
-    const anterior = blacklist;
-    marcarAcaoLocal();
+    if(!alvo) return;
+    ocultos.current.add(id);
     setBlacklist(prev => prev.filter(i => i.id !== id));
-    try {
-      const res = await fetch(API_ROOT + '/Blacklist/' + id, { method: 'DELETE' });
-      if (!res.ok && res.status !== 204) throw new Error(await parseErro(res, 'Erro ao remover'));
-    } catch (err) {
-      setBlacklist(anterior);
-      alert(err.message || 'Erro ao remover');
-    }
+    const voltar = () => { ocultos.current.delete(id); setBlacklist(prev => prev.some(i => i.id === id) ? prev : [alvo, ...prev]); };
+    oferecerDesfazer(formatPlaca(alvo.placa) + ' removida da blacklist', voltar, async () => {
+      marcarAcaoLocal();
+      try {
+        const res = await fetch(API_ROOT + '/Blacklist/' + id, { method: 'DELETE', keepalive: true });
+        if (!res.ok && res.status !== 204 && res.status !== 404) throw new Error(await parseErro(res, 'Erro ao remover'));
+        ocultos.current.delete(id);
+      } catch (err) {
+        voltar();
+        alert(err.message || 'Erro ao remover');
+      }
+    });
   }
 
-  const visiveis = filtrarItens(items, search, tab, paymentFilter);
+  const visiveis = filtrarItens(items, search, tab, paymentFilter, filtroFileira);
   const selItens = items.filter(i => sel.includes(i.id));
 
   async function saidaEmMassa(){
@@ -2003,57 +2560,9 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
     sairDoModoSel();
   }
 
-  const carros = useMemo(()=> items.filter(i=>i.tipo==='carro'), [items]);
-  const motos = useMemo(()=> items.filter(i=>i.tipo==='moto'), [items]);
-
-  // Caixa por método = o que o cliente entregou naquele método MENOS o troco
-  // devolvido naquele tipo (troco em dinheiro sai do caixa de dinheiro; troco
-  // em Pix sai do Pix). Soma de todos os métodos = valor final arrecadado.
-  function totalPorMetodo(lista, metodo){
-    const pags = lista.filter(i => i.pago).flatMap(i => i.pagamentos || []);
-    const entregue = pags.filter(p => p.metodo === metodo).reduce((s,p) => s + (Number(p.valor)||0), 0);
-    const devolvido = metodo === 'dinheiro' ? pags.reduce((s,p) => s + (Number(p.trocoDinheiro)||0), 0)
-            : metodo === 'pix' ? pags.reduce((s,p) => s + (Number(p.trocoPix)||0), 0)
-            : 0;
-    return entregue - devolvido;
-  }
-
-  // Total de troco devolvido no período (informativo: já está abatido acima).
-  function totalTrocoLista(lista){
-    return lista
-            .filter(i => i.pago)
-            .reduce((s,i) => s + somaTroco(i.pagamentos), 0);
-  }
-
-  const totalCarros = useMemo(()=> carros.reduce((s,i)=>s+i.valor,0), [carros]);
-  const totalCarrosPago = useMemo(()=> carros.filter(i=>i.pago).reduce((s,i)=>s+i.valor,0), [carros]);
-  const totalCarrosDinheiro = useMemo(()=> totalPorMetodo(carros, 'dinheiro'), [carros]);
-  const totalCarrosPix = useMemo(()=> totalPorMetodo(carros, 'pix'), [carros]);
-  const totalCarrosSemMetodo = useMemo(()=> totalPorMetodo(carros, 'nao_informado'), [carros]);
-  const trocoCarros = useMemo(()=> totalTrocoLista(carros), [carros]);
-  const pendCarros = useMemo(()=> carros.filter(i=>!i.pago).reduce((s,i)=>s+i.valor,0), [carros]);
-
-  const totalMotos = useMemo(()=> motos.reduce((s,i)=>s+i.valor,0), [motos]);
-  const totalMotosPago = useMemo(()=> motos.filter(i=>i.pago).reduce((s,i)=>s+i.valor,0), [motos]);
-  const totalMotosDinheiro = useMemo(()=> totalPorMetodo(motos, 'dinheiro'), [motos]);
-  const totalMotosPix = useMemo(()=> totalPorMetodo(motos, 'pix'), [motos]);
-  const totalMotosSemMetodo = useMemo(()=> totalPorMetodo(motos, 'nao_informado'), [motos]);
-  const trocoMotos = useMemo(()=> totalTrocoLista(motos), [motos]);
-  const pendMotos = useMemo(()=> motos.filter(i=>!i.pago).reduce((s,i)=>s+i.valor,0), [motos]);
-
-  // Totais combinados (carro+moto) para o Resumo — com tantas formas de
-  // pagamento e status, 8-10 cards separados por tipo ficava poluído. O
-  // Resumo agora mostra só os números-chave; o detalhe por tipo continua
-  // inteiro em Relatórios.
-  const totalArrecadado = totalCarrosPago + totalMotosPago;
-  const totalPendente = pendCarros + pendMotos;
-  const totalDinheiro = totalCarrosDinheiro + totalMotosDinheiro;
-  const totalPix = totalCarrosPix + totalMotosPix;
-  const trocoTotal = trocoCarros + trocoMotos;
-  // Troco devolvido, separado por método (aparece no cartão do método em que saiu).
-  const pagsPagos = items.filter(i => i.pago).flatMap(i => i.pagamentos || []);
-  const trocoEmDinheiro = pagsPagos.reduce((s,p) => s + (Number(p.trocoDinheiro)||0), 0);
-  const trocoEmPix = pagsPagos.reduce((s,p) => s + (Number(p.trocoPix)||0), 0);
+  const tCar = useMemo(()=> totais(items.filter(i=>i.tipo==='carro')), [items]);
+  const tMoto = useMemo(()=> totais(items.filter(i=>i.tipo==='moto')), [items]);
+  const tTot = useMemo(()=> totais(items), [items]);
 
   // Primeira carga: mesma tela do HTML (logo + nome + barra embaixo).
   if(loading) return <Splash />;
@@ -2070,19 +2579,19 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
             <div className="grid grid-cols-1 gap-8">
             <Section id="inicio" title="Resumo" subtitle="Visão geral rápida do caixa e movimentação">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                <StatCard icon="car" label="Carros" value={formatBRL(totalCarros)} sub={`${carros.filter(i=>!i.saida).length} no pátio · ${formatBRL(totalCarrosPago)} pago`} />
-                <StatCard icon="motorbike" label="Motos" value={formatBRL(totalMotos)} sub={`${motos.filter(i=>!i.saida).length} no pátio · ${formatBRL(totalMotosPago)} pago`} />
-                <StatCard icon="badge-check" label="Arrecadado" value={formatBRL(totalArrecadado)} sub="Carros + motos pagos" />
-                <StatCard icon="alarm-clock" label="Pendente" value={formatBRL(totalPendente)} sub={`Carro ${formatBRL(pendCarros)} · Moto ${formatBRL(pendMotos)}`} />
+                <StatCard icon="car" label="Carros" value={formatBRL(tCar.total)} sub={`${tCar.noPatio} no pátio\n${formatBRL(tCar.pago)} pago`} />
+                <StatCard icon="motorbike" label="Motos" value={formatBRL(tMoto.total)} sub={`${tMoto.noPatio} no pátio\n${formatBRL(tMoto.pago)} pago`} />
+                <StatCard icon="badge-check" label="Arrecadado" value={formatBRL(tTot.pago)} sub={'Carros + motos pagos' + (tTot.isentos ? `\n${tTot.isentos} isento${tTot.isentos === 1 ? '' : 's'}` : '')} />
+                <StatCard icon="alarm-clock" label="Pendente" value={formatBRL(tTot.pend)} sub={`Carro ${formatBRL(tCar.pend)}\nMoto ${formatBRL(tMoto.pend)}`} />
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:gap-3 mt-3">
-                <StatCard icon="wallet" label="Dinheiro" value={formatBRL(totalDinheiro)} sub={`Carro ${formatBRL(totalCarrosDinheiro)} · Moto ${formatBRL(totalMotosDinheiro)}${trocoEmDinheiro>0 ? ' · troco abatido '+formatBRL(trocoEmDinheiro) : ''}`} />
-                <StatCard icon="credit-card" label="Pix" value={formatBRL(totalPix)} sub={`Carro ${formatBRL(totalCarrosPix)} · Moto ${formatBRL(totalMotosPix)}${trocoEmPix>0 ? ' · troco abatido '+formatBRL(trocoEmPix) : ''}`} />
+                <StatCard icon="wallet" label="Dinheiro" value={formatBRL(tTot.dinheiro)} sub={`Carro ${formatBRL(tCar.dinheiro)} · Moto ${formatBRL(tMoto.dinheiro)}${tTot.trocoDinheiro>0 ? '\nTroco abatido '+formatBRL(tTot.trocoDinheiro) : ''}`} />
+                <StatCard icon="credit-card" label="Pix" value={formatBRL(tTot.pix)} sub={`Carro ${formatBRL(tCar.pix)} · Moto ${formatBRL(tMoto.pix)}${tTot.trocoPix>0 ? '\nTroco abatido '+formatBRL(tTot.trocoPix) : ''}`} />
               </div>
 
-              {(totalCarrosSemMetodo > 0 || totalMotosSemMetodo > 0) && (
-                      <div className="mt-3 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+              {tTot.semMetodo > 0 && (
+                      <div className="mt-3 text-xs text-orange-700 dark:text-orange-300 flex items-center gap-1.5">
                         <Icon name="circle-help" className="w-3.5 h-3.5 shrink-0" />
                         Há veículos pagos sem método informado — detalhe em Relatórios.
                       </div>
@@ -2096,24 +2605,34 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
               </button>
             }>
               <div className="grid grid-cols-1 gap-4 min-w-0">
-                <AddForm onAdd={addItem} precos={cfg.precos} onAjustes={()=>irPara('config')} />
+                <AddForm onAdd={addItem} precos={cfg.precos} onAjustes={()=>irPara('config')} items={items} />
 
                 <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center min-w-0">
-                  <Tabs tab={tab} setTab={setTab} />
-                  <PaymentFilter paymentFilter={paymentFilter} setPaymentFilter={setPaymentFilter} />
-                  <div className="hidden sm:block flex-1"></div>
+                  {/* Tipo e pagamento numa linha só (rola para o lado no celular). */}
+                  <div className="flex min-w-0 flex-1 items-center overflow-x-auto no-scrollbar gap-2 pb-1 [mask-image:linear-gradient(to_right,#000_88%,transparent)] sm:[mask-image:none]" role="group" aria-label="Filtros">
+                    <Tabs tab={tab} setTab={setTab} />
+                    <span className="w-px self-stretch my-1.5 bg-zinc-300 dark:bg-zinc-700 shrink-0" aria-hidden="true"></span>
+                    <PaymentFilter paymentFilter={paymentFilter} setPaymentFilter={setPaymentFilter} />
+                  </div>
+                  {(cfg.patio?.fileiras || []).length > 0 && (
+                    <select value={filtroFileira} onChange={e=>setFiltroFileira(e.target.value)} aria-label="Filtrar por fileira"
+                            className="shrink-0 min-h-[40px] px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm">
+                      <option value="">Todas as fileiras</option>
+                      {cfg.patio.fileiras.map(f => <option key={f.id} value={f.nome}>Fileira {f.nome}</option>)}
+                    </select>
+                  )}
                   <button type="button" onClick={()=> modoSel ? sairDoModoSel() : setModoSel(true)} aria-pressed={modoSel}
                           className={'shrink-0 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-sm transition ' + (modoSel ? 'bg-brand-600 text-zinc-900 border-brand-600 font-semibold' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800')}>
                     <Icon name="list-checks" className="w-4 h-4" />{modoSel ? 'Concluir' : 'Selecionar'}
                   </button>
                   <div className="relative min-w-0">
                     <Icon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                    <input value={search} onChange={handlePlaca(setSearch)} autoCapitalize="characters" placeholder="Buscar placa…" aria-label="Buscar placa"
+                    <input value={search} onChange={handlePlaca(setSearch)} autoCapitalize="characters" placeholder="Buscar placa ou ficha…" aria-label="Buscar placa ou número da ficha"
                            className="w-full min-w-0 sm:w-64 pl-9 pr-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 outline-none focus:ring-4 focus:ring-brand-500/20"/>
                   </div>
                 </div>
 
-                <List items={items} search={search} tab={tab} paymentFilter={paymentFilter}
+                <List items={items} search={search} tab={tab} paymentFilter={paymentFilter} fileira={filtroFileira}
                       onUpdate={updateItem} onDelete={removeItem}
                       modoSel={modoSel} sel={sel} onToggle={toggleSel}
                 />
@@ -2129,23 +2648,14 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
             )}
 
             {aba === 'config' && (
-            <Section id="config" title="Ajustes" subtitle="Preço do dia, aparência e cópia de segurança dos dados">
-              <ConfigPainel theme={theme} setTheme={setTheme} items={items} loadItems={loadItems} clearAll={clearAll} cfg={cfg} salvarCfg={salvarCfg} />
+            <Section id="config" title="Ajustes" subtitle="Preço do dia, fileiras, isentos, aparência e cópia de segurança">
+              <ConfigPainel theme={theme} setTheme={setTheme} items={items} loadItems={loadItems} clearAll={clearAll} cfg={cfg} salvarCfg={salvarCfg} onUpdate={updateItem} />
             </Section>
             )}
 
             {aba === 'relatorios' && (
-            <Section id="relatorios" title="Relatórios" subtitle="Totais por tipo, status e método de pagamento">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <RelatorioCard icon="car" titulo="Carros" total={totalCarros} pago={totalCarrosPago} dinheiro={totalCarrosDinheiro} pix={totalCarrosPix}
-                               semMetodo={totalCarrosSemMetodo} troco={trocoCarros} pend={pendCarros} itens={carros.length} />
-                <RelatorioCard icon="motorbike" titulo="Motos" total={totalMotos} pago={totalMotosPago} dinheiro={totalMotosDinheiro} pix={totalMotosPix}
-                               semMetodo={totalMotosSemMetodo} troco={trocoMotos} pend={pendMotos} itens={motos.length} />
-                <div className="md:col-span-2">
-                  <RelatorioCard icon="wallet" titulo="Total geral" total={totalCarros+totalMotos} pago={totalArrecadado} dinheiro={totalDinheiro} pix={totalPix}
-                                 semMetodo={totalCarrosSemMetodo+totalMotosSemMetodo} troco={trocoTotal} pend={totalPendente} itens={items.length} destaque />
-                </div>
-              </div>
+            <Section id="relatorios" title="Relatórios" subtitle="Movimento e caixa por período, tipo e forma de pagamento">
+              <Relatorios items={items} />
             </Section>
             )}
 
@@ -2165,6 +2675,15 @@ const [paymentFilter, setPaymentFilter] = useState('todos');
             )}
 
             </main>
+
+            {aviso && (
+              <div role="status" aria-live="polite" className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 md:max-w-md md:mx-auto z-[55] p-3 pl-4 rounded-2xl bg-zinc-900 text-zinc-100 border border-zinc-700 shadow-2xl flex items-center gap-3 animate-slideUp">
+                <span className="text-sm flex-1 min-w-0">{aviso.texto}</span>
+                <button type="button" onClick={aviso.desfazer} className="shrink-0 inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl bg-brand-600 text-zinc-900 text-sm font-semibold hover:brightness-110">
+                  <Icon name="undo-2" className="w-4 h-4" />Desfazer
+                </button>
+              </div>
+            )}
 
             <BottomNav navId={navId} irPara={irPara} />
           </div>
